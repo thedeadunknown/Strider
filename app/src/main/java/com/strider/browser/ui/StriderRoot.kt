@@ -163,7 +163,7 @@ private fun StriderRoot(
     val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
     val navTabs = listOf(
-        NavTab("Browse", Icons.Filled.Public),
+        NavTab("Home", Icons.Filled.Public),
         NavTab(if (state.tabs.size > 1) "Tabs (${state.tabs.size})" else "Tabs", Icons.Filled.Layers),
         NavTab("Library", Icons.Filled.Bookmark),
         NavTab("Settings", MiuixIcons.Symbol.AppSettings.toImageVector()),
