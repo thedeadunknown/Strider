@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -30,6 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import com.strider.browser.ui.components.StatusTagMiuix
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -598,13 +605,14 @@ fun BrowserMenuSheet(
     )
 
     val pages = listOf(page1, page2)
+    val rimColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dimmed backdrop tap-to-dismiss
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.42f))
+                .background(Color.Black.copy(alpha = 0.45f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -612,119 +620,175 @@ fun BrowserMenuSheet(
                 ),
         )
 
+        // Floating Miuix / KernelSU v3.3.2 squircle bottom sheet
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .squircleClip(32.dp)
                 .background(colorScheme.surfaceContainer)
+                .squircleBorder(1.dp, rimColor, 32.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 )
-                .navigationBarsPadding()
-                .padding(top = 22.dp, bottom = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            HorizontalPager(
-                state = menuPager,
-                modifier = Modifier.fillMaxWidth(),
-            ) { pageIndex ->
-                val items = pages[pageIndex]
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    items.chunked(5).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            rowItems.forEach { item ->
-                                ViaMenuTile(
-                                    item = item,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            repeat(5 - rowItems.size) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Pager dots (just like Via browser)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(pages.size) { idx ->
-                    val selected = menuPager.currentPage == idx
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) colorScheme.onSurface.copy(alpha = 0.72f)
-                                else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.30f),
-                            ),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // Subtle divider + Exit / Collapse row
+            // Subtle drag handle
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f)),
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f)),
             )
 
+            // TrueColorOS / KSU style header row with StatusTagMiuix + GlassIconButtons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (tab.isStartPage) "Strider" else tab.host,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        val (tagLabel, tagBg, tagFg) = when {
+                            tab.isIncognito -> Triple("Private", colorScheme.tertiaryContainer, colorScheme.onTertiaryContainer)
+                            hostAllowed -> Triple("Paused", colorScheme.surfaceVariant, colorScheme.onSurfaceVariantSummary)
+                            state.settings.adBlockEnabled -> Triple("Shielded", colorScheme.primary.copy(alpha = 0.16f), colorScheme.primary)
+                            else -> Triple("Off", colorScheme.surfaceVariant, colorScheme.onSurfaceVariantSummary)
+                        }
+                        StatusTagMiuix(
+                            label = tagLabel,
+                            backgroundColor = tagBg,
+                            contentColor = tagFg,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (tab.isStartPage) {
+                            "${state.settings.totalAdsBlocked} ads & trackers blocked overall"
+                        } else {
+                            "${tab.blockedCount} blocked on this tab"
+                        },
+                        fontSize = 12.5.sp,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                GlassIconButton(
                     onClick = {
                         haptics.confirm()
                         onDismiss()
                         onExitApp()
                     },
-                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PowerSettingsNew,
                         contentDescription = "Exit Strider",
-                        tint = colorScheme.onSurface.copy(alpha = 0.85f),
-                        modifier = Modifier.size(24.dp),
+                        tint = colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                IconButton(
+                Spacer(Modifier.width(8.dp))
+                GlassIconButton(
                     onClick = {
                         haptics.tap()
                         onDismiss()
                     },
-                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Close menu",
-                        tint = colorScheme.onSurface.copy(alpha = 0.85f),
-                        modifier = Modifier.size(26.dp),
+                        tint = colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp),
                     )
+                }
+            }
+
+            // Grouped Miuix squircle action card with 2-page swipeable 5x2 grid
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                colors = CardDefaults.defaultColors(
+                    color = colorScheme.surface.copy(alpha = if (isDark) 0.58f else 0.72f),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                ) {
+                    HorizontalPager(
+                        state = menuPager,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { pageIndex ->
+                        val items = pages[pageIndex]
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items.chunked(5).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    rowItems.forEach { item ->
+                                        MiuixMenuTile(
+                                            item = item,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    repeat(5 - rowItems.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // Animated pill pager indicator
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(pages.size) { idx ->
+                            val selected = menuPager.currentPage == idx
+                            val pillWidth by animateDpAsState(if (selected) 18.dp else 6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 3.dp)
+                                    .size(width = pillWidth, height = 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) colorScheme.primary
+                                        else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
+                                    ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -732,30 +796,49 @@ fun BrowserMenuSheet(
 }
 
 @Composable
-private fun ViaMenuTile(
+private fun MiuixMenuTile(
     item: MenuActionItem,
     modifier: Modifier = Modifier,
 ) {
-    val tint = if (item.active) colorScheme.primary else colorScheme.onSurface.copy(alpha = 0.90f)
+    val iconBg = if (item.active) {
+        colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        colorScheme.surfaceContainer
+    }
+    val iconBorder = if (item.active) {
+        colorScheme.primary.copy(alpha = 0.45f)
+    } else {
+        Color.Transparent
+    }
+    val tint = if (item.active) colorScheme.primary else colorScheme.onSurface
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .squircleClip(16.dp)
             .clickable(onClick = item.onClick)
-            .padding(vertical = 8.dp, horizontal = 2.dp),
+            .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = item.icon,
-            contentDescription = item.label,
-            tint = tint,
-            modifier = Modifier.size(25.dp),
-        )
-        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .squircleClip(15.dp)
+                .background(iconBg)
+                .squircleBorder(1.dp, iconBorder, 15.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = item.icon,
+                contentDescription = item.label,
+                tint = tint,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
         Text(
             text = item.label,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            fontWeight = if (item.active) FontWeight.Medium else FontWeight.Normal,
+            fontSize = 10.5.sp,
+            lineHeight = 12.5.sp,
+            fontWeight = if (item.active) FontWeight.SemiBold else FontWeight.Medium,
             color = if (item.active) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,
             maxLines = 2,
