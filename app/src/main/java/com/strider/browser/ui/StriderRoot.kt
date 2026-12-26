@@ -179,44 +179,33 @@ private fun StriderRoot(
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var pendingSsl by remember { mutableStateOf<PendingSslError?>(null) }
 
-    BackHandler(enabled = customVideoView != null) {
-        customVideoCallback?.onCustomViewHidden()
-        customVideoView = null
-        customVideoCallback = null
-    }
-    BackHandler(enabled = customVideoView == null && state.menuSheetOpen) {
-        viewModel.setMenuSheetOpen(false)
-    }
-    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && state.addressEditorOpen) {
-        viewModel.setAddressEditorOpen(false)
-    }
-    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && state.findState.active) {
-        viewModel.closeFind()
-    }
-    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && themeOpen) {
-        themeOpen = false
-    }
-    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && !themeOpen && scriptsOpen) {
-        scriptsOpen = false
-    }
-    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && !themeOpen && !scriptsOpen && settingsOpen) {
-        settingsOpen = false
-    }
-    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && !themeOpen && !scriptsOpen && !settingsOpen && pagerState.currentPage != 0) {
-        scope.launch { pagerState.animateScrollToPage(0) }
-    }
-    BackHandler(
-        enabled = customVideoView == null &&
-            !state.menuSheetOpen &&
-            !state.addressEditorOpen &&
-            !state.findState.active &&
-            !themeOpen &&
-            !scriptsOpen &&
-            !settingsOpen &&
-            pagerState.currentPage == 0 &&
-            !state.activeTab.isStartPage,
-    ) {
-        viewModel.goBack()
+    val canHandleBack = customVideoView != null ||
+        state.menuSheetOpen ||
+        state.addressEditorOpen ||
+        state.findState.active ||
+        themeOpen ||
+        scriptsOpen ||
+        settingsOpen ||
+        pagerState.currentPage != 0 ||
+        !state.activeTab.isStartPage ||
+        (viewModel.activeWebView()?.canGoBack() == true)
+
+    BackHandler(enabled = canHandleBack) {
+        when {
+            customVideoView != null -> {
+                customVideoCallback?.onCustomViewHidden()
+                customVideoView = null
+                customVideoCallback = null
+            }
+            state.menuSheetOpen -> viewModel.setMenuSheetOpen(false)
+            state.addressEditorOpen -> viewModel.setAddressEditorOpen(false)
+            state.findState.active -> viewModel.closeFind()
+            themeOpen -> themeOpen = false
+            scriptsOpen -> scriptsOpen = false
+            settingsOpen -> settingsOpen = false
+            pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
+            else -> viewModel.goBack()
+        }
     }
 
     val surfaceColor = colorScheme.surface
