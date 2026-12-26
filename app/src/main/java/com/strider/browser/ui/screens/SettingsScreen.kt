@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Javascript
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Upload
@@ -202,6 +203,23 @@ fun SettingsScreen(
                         onClick = {
                             haptics.tap()
                             homepageDialogOpen = true
+                        },
+                    )
+                    SwitchPreference(
+                        title = "Restore previous tabs",
+                        summary = "Reopen non-private tabs when Strider restarts.",
+                        startAction = {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        checked = s.restoreTabsOnRestart,
+                        onCheckedChange = {
+                            haptics.tick()
+                            viewModel.setRestoreTabsOnRestart(it)
                         },
                     )
                 }

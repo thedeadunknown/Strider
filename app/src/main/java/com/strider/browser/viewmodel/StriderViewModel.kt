@@ -38,16 +38,24 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val store = StriderStore(app)
     private val webViews = mutableMapOf<String, WebView>()
 
-    var uiState by mutableStateOf(
-        BrowserUiState(
-            settings = store.loadSettings(),
+    var uiState by mutableStateOf(loadInitialState())
+        private set
+
+    private fun loadInitialState(): BrowserUiState {
+        val settings = store.loadSettings()
+        val restored = if (settings.restoreTabsOnRestart) store.loadOpenTabs() else null
+        val initialTabs = restored?.tabs ?: listOf(TabState(url = settings.customHomepage))
+        val initialActiveId = restored?.activeTabId ?: initialTabs.first().id
+        return BrowserUiState(
+            tabs = initialTabs,
+            activeTabId = initialActiveId,
+            settings = settings,
             bookmarks = store.loadBookmarks(),
             history = store.loadHistory(),
             shortcuts = store.loadShortcuts(),
             scripts = store.loadScripts(),
-        ),
-    )
-        private set
+        )
+    }
 
     fun getOrTrackWebView(tabId: String, factory: () -> WebView): WebView {
         return webViews.getOrPut(tabId, factory)
@@ -88,6 +96,14 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun setSearchEngine(engine: SearchEngine) = updateSettings { it.copy(searchEngine = engine) }
     fun setCustomSearchUrl(url: String) = updateSettings { it.copy(customSearchUrl = url.trim()) }
     fun setCustomHomepage(url: String) = updateSettings { it.copy(customHomepage = url.trim()) }
+    fun setRestoreTabsOnRestart(enabled: Boolean) {
+        updateSettings { it.copy(restoreTabsOnRestart = enabled) }
+        if (enabled) {
+            store.saveOpenTabs(uiState.tabs, uiState.activeTabId)
+        } else {
+            store.clearSavedTabs()
+        }
+    }
     fun setUserAgentPreset(preset: UserAgentPreset) {
         updateSettings { it.copy(userAgentPreset = preset) }
         applyWebViewSettingsToAll()
@@ -169,6 +185,13 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun persistStats() {
         store.saveSettings(uiState.settings)
+        persistTabsIfEnabled()
+    }
+
+    private fun persistTabsIfEnabled() {
+        if (uiState.settings.restoreTabsOnRestart) {
+            store.saveOpenTabs(uiState.tabs, uiState.activeTabId)
+        }
     }
 
     // ---- Tabs ----
@@ -181,6 +204,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
+        persistTabsIfEnabled()
         return tab.id
     }
 
@@ -191,6 +215,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
+        persistTabsIfEnabled()
     }
 
     fun closeTab(tabId: String) {
@@ -220,6 +245,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 findState = FindState(),
             )
         }
+        persistTabsIfEnabled()
     }
 
     fun closeAllTabs() {
@@ -232,6 +258,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
+        persistTabsIfEnabled()
     }
 
     fun updateTab(tabId: String, transform: (TabState) -> TabState) {
@@ -247,6 +274,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             applySettingsToWebView(wv, nextDesktop)
             wv.reload()
         }
+        persistTabsIfEnabled()
         showNotice(if (nextDesktop) "Desktop site enabled" else "Mobile site enabled")
     }
 
@@ -411,6 +439,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     // ---- History ----
     fun recordHistory(tabId: String, title: String, url: String) {
         val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        persistTabsIfEnabled()
         if (tab.isIncognito || url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
         val deduped = uiState.history.filterNot { it.url == url }
         val next = (listOf(HistoryItem(title = title.ifBlank { url }, url = url)) + deduped).take(300)
@@ -622,6 +651,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppExit() {
         persistStats()
         if (uiState.settings.clearOnExit) {
+            store.clearSavedTabs()
             clearBrowsingData(includeHistory = true)
         }
     }

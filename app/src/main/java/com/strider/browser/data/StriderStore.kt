@@ -8,6 +8,7 @@ import com.strider.browser.model.HistoryItem
 import com.strider.browser.model.ScriptType
 import com.strider.browser.model.SearchEngine
 import com.strider.browser.model.Shortcut
+import com.strider.browser.model.TabState
 import com.strider.browser.model.ThemeMode
 import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.model.UserAgentPreset
@@ -66,6 +67,70 @@ class StriderStore(context: Context) {
         prefs.edit().putString(KEY_SCRIPTS, scriptsToJson(items).toString()).apply()
     }
 
+    data class SavedTabs(
+        val tabs: List<TabState>,
+        val activeTabId: String,
+    )
+
+    fun saveOpenTabs(tabs: List<TabState>, activeTabId: String) {
+        val publicTabs = tabs.filterNot { it.isIncognito }
+        if (publicTabs.isEmpty()) {
+            prefs.edit().remove(KEY_SAVED_TABS).apply()
+            return
+        }
+        val safeActive = if (publicTabs.any { it.id == activeTabId }) activeTabId else publicTabs.last().id
+        val arr = JSONArray().apply {
+            publicTabs.forEach { t ->
+                put(
+                    JSONObject().apply {
+                        put("id", t.id)
+                        put("url", t.url)
+                        put("title", t.title)
+                        put("desktopMode", t.desktopMode)
+                    },
+                )
+            }
+        }
+        val root = JSONObject().apply {
+            put("activeTabId", safeActive)
+            put("tabs", arr)
+        }
+        prefs.edit().putString(KEY_SAVED_TABS, root.toString()).apply()
+    }
+
+    fun loadOpenTabs(): SavedTabs? {
+        val raw = prefs.getString(KEY_SAVED_TABS, null) ?: return null
+        return runCatching {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("tabs") ?: return null
+            val restored = buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+                    val url = o.optString("url")
+                    val title = o.optString("title").ifBlank { if (url.isBlank()) "New tab" else url }
+                    add(
+                        TabState(
+                            id = id,
+                            url = url,
+                            title = title,
+                            isIncognito = false,
+                            desktopMode = o.optBoolean("desktopMode", false),
+                        ),
+                    )
+                }
+            }
+            if (restored.isEmpty()) return null
+            val savedActive = root.optString("activeTabId")
+            val activeId = if (restored.any { it.id == savedActive }) savedActive else restored.last().id
+            SavedTabs(tabs = restored, activeTabId = activeId)
+        }.getOrNull()
+    }
+
+    fun clearSavedTabs() {
+        prefs.edit().remove(KEY_SAVED_TABS).apply()
+    }
+
     fun exportBackup(
         settings: BrowserSettings,
         bookmarks: List<Bookmark>,
@@ -112,6 +177,7 @@ class StriderStore(context: Context) {
         put("searchEngine", s.searchEngine.name)
         put("customSearchUrl", s.customSearchUrl)
         put("customHomepage", s.customHomepage)
+        put("restoreTabsOnRestart", s.restoreTabsOnRestart)
         put("userAgentPreset", s.userAgentPreset.name)
         put("customUserAgent", s.customUserAgent)
         put("adBlockEnabled", s.adBlockEnabled)
@@ -143,6 +209,7 @@ class StriderStore(context: Context) {
         searchEngine = o.optString("searchEngine").toEnum(SearchEngine.DUCKDUCKGO),
         customSearchUrl = o.optString("customSearchUrl", "https://duckduckgo.com/?q=%s"),
         customHomepage = o.optString("customHomepage", ""),
+        restoreTabsOnRestart = o.optBoolean("restoreTabsOnRestart", true),
         userAgentPreset = o.optString("userAgentPreset").toEnum(UserAgentPreset.DEFAULT),
         customUserAgent = o.optString("customUserAgent", ""),
         adBlockEnabled = o.optBoolean("adBlockEnabled", true),
@@ -297,6 +364,7 @@ class StriderStore(context: Context) {
         private const val KEY_HISTORY = "history_json"
         private const val KEY_SHORTCUTS = "shortcuts_json"
         private const val KEY_SCRIPTS = "scripts_json"
+        private const val KEY_SAVED_TABS = "saved_tabs_json"
         private const val MAX_HISTORY = 300
     }
 }
