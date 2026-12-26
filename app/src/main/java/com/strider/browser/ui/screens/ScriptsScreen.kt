@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.strider.browser.model.ScriptType
 import com.strider.browser.model.UserScript
+import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -50,12 +53,14 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -67,30 +72,35 @@ fun ScriptsScreen(
 ) {
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
+    val backdrop = rememberMiuixBlurBackdrop(viewModel.uiState.settings.blurEnabled)
     var editing by remember { mutableStateOf<UserScript?>(null) }
     var dialogOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                color = colorScheme.surface,
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
                 title = "Scripts & CSS",
                 navigationIcon = {
-                    IconButton(onClick = {
+                    GlassIconButton(onClick = {
                         haptics.tap()
                         onBack()
                     }) {
                         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         Icon(
-                            modifier = Modifier.graphicsLayer { if (rtl) scaleX = -1f },
-                            imageVector = MiuixIcons.Back,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer { if (rtl) scaleX = -1f },
+                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                             contentDescription = "Back",
                             tint = colorScheme.onBackground,
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
+                    GlassIconButton(onClick = {
                         haptics.tap()
                         editing = null
                         dialogOpen = true
@@ -105,13 +115,15 @@ fun ScriptsScreen(
                 scrollBehavior = scrollBehavior,
             )
         },
+        popupHost = { },
     ) { innerPadding ->
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollTopAppBar(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -195,6 +207,7 @@ fun ScriptsScreen(
                     }
                 }
             }
+        }
         }
     }
 

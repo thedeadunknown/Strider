@@ -2,6 +2,7 @@ package com.strider.browser.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,19 +35,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.strider.browser.BuildConfig
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.SearchEngine
 import com.strider.browser.model.UserAgentPreset
-import com.strider.browser.ui.components.BlurredTopBarContainer
+import com.strider.browser.ui.components.LocalPageBackdrop
 import com.strider.browser.ui.components.NoticeCard
+import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -54,12 +54,12 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -76,12 +76,7 @@ fun SettingsScreen(
     val s = state.settings
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (s.blurEnabled) Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
 
     var homepageDialogOpen by remember { mutableStateOf(false) }
     var searchUrlDialogOpen by remember { mutableStateOf(false) }
@@ -91,21 +86,22 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, s.blurEnabled, s.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = "Settings",
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = "Settings",
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollTopAppBar(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -126,7 +122,7 @@ fun SettingsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "Theme",
-                        summary = "${s.themeMode.label} · ${if (s.liquidGlassEnabled) "Liquid glass" else "Standard"}",
+                        summary = "${s.themeMode.label} · ${if (s.floatingBottomBar) "Liquid pill" else "Glass bar"}",
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Palette,
@@ -163,7 +159,8 @@ fun SettingsScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     val engineIdx = SearchEngine.entries.indexOf(s.searchEngine).coerceAtLeast(0)
-                    OverlayDropdownPreference(
+                    GlassDropdownPreference(
+                        backdrop = LocalPageBackdrop.current,
                         title = "Search engine",
                         summary = s.searchEngine.label,
                         items = SearchEngine.entries.map { it.label },
@@ -304,7 +301,8 @@ fun SettingsScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     val uaIdx = UserAgentPreset.entries.indexOf(s.userAgentPreset).coerceAtLeast(0)
-                    OverlayDropdownPreference(
+                    GlassDropdownPreference(
+                        backdrop = LocalPageBackdrop.current,
                         title = "User agent",
                         summary = s.userAgentPreset.label,
                         items = UserAgentPreset.entries.map { it.label },
@@ -478,6 +476,7 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
         }
     }
 

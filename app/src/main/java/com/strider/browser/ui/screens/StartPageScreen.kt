@@ -42,27 +42,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.Shortcut
-import com.strider.browser.ui.components.BlurredTopBarContainer
 import com.strider.browser.ui.components.HeroTone
 import com.strider.browser.ui.components.NoticeCard
 import com.strider.browser.ui.components.StriderHeroCard
+import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -78,45 +77,41 @@ fun StartPageScreen(
     val settings = state.settings
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (settings.blurEnabled) androidx.compose.ui.graphics.Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(settings.blurEnabled)
 
     var addDialogOpen by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<Shortcut?>(null) }
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, settings.blurEnabled, settings.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = if (tab.isIncognito) "Private tab" else "Strider",
-                    actions = {
-                        IconButton(onClick = {
-                            haptics.tap()
-                            addDialogOpen = true
-                        }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Add shortcut",
-                                tint = colorScheme.onBackground,
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = if (tab.isIncognito) "Private tab" else "Strider",
+                actions = {
+                    GlassIconButton(onClick = {
+                        haptics.tap()
+                        addDialogOpen = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add shortcut",
+                            tint = colorScheme.onBackground,
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollTopAppBar(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -305,6 +300,7 @@ fun StartPageScreen(
                     }
                 }
             }
+        }
         }
     }
 

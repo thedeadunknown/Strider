@@ -83,11 +83,19 @@ fun StriderMiuixTheme(
                 isAppearanceLightNavigationBars = !darkTheme
             }
         }
-        CompositionLocalProvider(
-            LocalContentColor provides MiuixTheme.colorScheme.onBackground,
-            LocalIsDarkTheme provides darkTheme,
-        ) {
-            content()
+        val baseColors = MiuixTheme.colorScheme
+        val themedColors = if (settings.pureBlack && darkTheme) {
+            baseColors.copy(background = Color.Black, surface = Color.Black)
+        } else {
+            baseColors
+        }
+        MiuixTheme(colors = themedColors) {
+            CompositionLocalProvider(
+                LocalContentColor provides MiuixTheme.colorScheme.onBackground,
+                LocalIsDarkTheme provides darkTheme,
+            ) {
+                content()
+            }
         }
     }
 }

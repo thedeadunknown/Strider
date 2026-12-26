@@ -63,13 +63,15 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         store.saveSettings(next)
     }
 
-    // ---- Theme (exact TrueColorOS controls) ----
+    // ---- Theme (exact TrueColorOS KSU v3.3.2 controls) ----
     fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
     fun setMonetEnabled(enabled: Boolean) = updateSettings { it.copy(monetEnabled = enabled) }
     fun setKeyColor(argb: Int) = updateSettings { it.copy(keyColor = argb) }
+    fun setPureBlack(enabled: Boolean) = updateSettings { it.copy(pureBlack = enabled) }
     fun setBlurEnabled(enabled: Boolean) = updateSettings { it.copy(blurEnabled = enabled) }
     fun setBlurIntensity(dp: Int) = updateSettings { it.copy(blurIntensity = dp.coerceIn(2, 20)) }
     fun setLiquidGlassEnabled(enabled: Boolean) = updateSettings { it.copy(liquidGlassEnabled = enabled) }
+    fun setFloatingBottomBar(enabled: Boolean) = updateSettings { it.copy(floatingBottomBar = enabled) }
 
     // ---- Browser preferences ----
     fun setToolbarPosition(pos: ToolbarPosition) = updateSettings { it.copy(toolbarPosition = pos) }

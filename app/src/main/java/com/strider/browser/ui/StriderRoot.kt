@@ -28,6 +28,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,7 +53,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,19 +76,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import com.strider.browser.data.AdBlocker
 import com.strider.browser.model.TabState
 import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.ui.components.LiquidGlassPill
+import com.strider.browser.ui.components.LocalPageBackdrop
 import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.ui.liquid.LiquidBottomTab
 import com.strider.browser.ui.liquid.LiquidBottomTabs
 import com.strider.browser.ui.screens.AddressEditorOverlay
@@ -105,21 +110,22 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 private data class NavTab(
     val label: String,
     val icon: ImageVector,
-)
-
-private val NavTabs = listOf(
-    NavTab("Browse", Icons.Filled.Public),
-    NavTab("Tabs", Icons.Filled.Layers),
-    NavTab("Library", Icons.Filled.Bookmark),
-    NavTab("Settings", Icons.Filled.Settings),
 )
 
 @Composable
@@ -156,7 +162,13 @@ private fun StriderRoot(
     val isDark = LocalIsDarkTheme.current
     val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { NavTabs.size })
+    val navTabs = listOf(
+        NavTab("Browse", Icons.Filled.Public),
+        NavTab(if (state.tabs.size > 1) "Tabs (${state.tabs.size})" else "Tabs", Icons.Filled.Layers),
+        NavTab("Library", Icons.Filled.Bookmark),
+        NavTab("Settings", MiuixIcons.Symbol.AppSettings.toImageVector()),
+    )
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { navTabs.size })
 
     var themeOpen by rememberSaveable { mutableStateOf(false) }
     var scriptsOpen by rememberSaveable { mutableStateOf(false) }
@@ -197,11 +209,14 @@ private fun StriderRoot(
     }
 
     val surfaceColor = colorScheme.surface
-    val rootBackdrop = rememberLayerBackdrop {
+    val miuixBlurBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled && !s.floatingBottomBar)
+    val webMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled && !s.floatingBottomBar)
+    val pageBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
+    val rootBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
     }
-    val webBackdrop = rememberLayerBackdrop {
+    val webBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
     }
@@ -210,21 +225,25 @@ private fun StriderRoot(
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showAddressPillOnBrowse = pagerState.currentPage == 0 && !state.activeTab.isStartPage
     val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
+    val activeMiuixBackdrop = (if (showAddressPillOnBrowse) webMiuixBackdrop else miuixBlurBackdrop)
+        .takeIf { isRuntimeShaderSupported() }
     val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 144.dp else 88.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
 
+    Scaffold {
+    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(surfaceColor),
     ) {
-        // 1. Single rootBackdrop wrapping HorizontalPager — exact TrueColorOS AodRoot pattern.
-        // Multiple sibling .layerBackdrop(rootBackdrop) calls inside a pager corrupt Compose's
-        // backdrop layer and break blur in Settings/Library/Tabs!
+        // 1. Single backdrop container wrapping HorizontalPager — exact TrueColorOS KSU v3.3.2 pattern.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(rootBackdrop),
+                .then(if (miuixBlurBackdrop != null) Modifier.miuixLayerBackdrop(miuixBlurBackdrop) else Modifier)
+                .then(if (pageBackdrop != null) Modifier.miuixLayerBackdrop(pageBackdrop) else Modifier)
+                .then(if (s.floatingBottomBar) Modifier.kyantLayerBackdrop(rootBackdrop) else Modifier),
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -282,7 +301,8 @@ private fun StriderRoot(
                     .fillMaxSize()
                     .padding(top = statusInset)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .layerBackdrop(webBackdrop),
+                    .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
+                    .kyantLayerBackdrop(webBackdrop),
             ) {
                 key(activeTab.id) {
                     BrowserWebView(
@@ -401,54 +421,75 @@ private fun StriderRoot(
             )
         }
 
-        // Exact TrueColorOS floating reflective Liquid Glass bottom pill
+        // KernelSU v3.3.2 default GlassNavigationBar OR optional Kyant0 draggable Liquid pill
         AnimatedVisibility(
             visible = barsVisible,
             enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 14.dp),
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
-            val accentColor = colorScheme.primary
+            if (!s.floatingBottomBar) {
+                GlassNavigationBar(
+                    items = navTabs.map { tab ->
+                        GlassNavigationItem(
+                            icon = tab.icon,
+                            label = tab.label,
+                        )
+                    },
+                    selectedIndex = pagerState.targetPage,
+                    onSelect = { idx ->
+                        haptics.tick()
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    backdrop = activeMiuixBackdrop,
+                    modifier = Modifier
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 400.dp),
+                )
+            } else {
+                val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
+                val accentColor = colorScheme.primary
 
-            LiquidBottomTabs(
-                selectedTabIndex = { pagerState.targetPage },
-                onTabSelected = { idx ->
-                    scope.launch { pagerState.animateScrollToPage(idx) }
-                },
-                backdrop = activeGlassBackdrop,
-                tabsCount = NavTabs.size,
-                isDark = isDark,
-                accentColor = accentColor,
-                blurEnabled = s.blurEnabled,
-                blurIntensity = s.blurIntensity,
-                liquidGlassEnabled = s.liquidGlassEnabled,
-            ) {
-                NavTabs.forEachIndexed { idx, tab ->
-                    val selected = pagerState.currentPage == idx
-                    val tint = if (selected) accentColor else inactiveColor
-                    LiquidBottomTab(
-                        onClick = {
-                            haptics.tick()
-                            scope.launch { pagerState.animateScrollToPage(idx) }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = if (idx == 1 && state.tabs.size > 1) "Tabs (${state.tabs.size})" else tab.label,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                            color = tint,
-                            maxLines = 1,
-                        )
+                LiquidBottomTabs(
+                    selectedTabIndex = { pagerState.targetPage },
+                    onTabSelected = { idx ->
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    backdrop = activeGlassBackdrop,
+                    tabsCount = navTabs.size,
+                    isDark = isDark,
+                    accentColor = accentColor,
+                    blurEnabled = s.blurEnabled,
+                    blurIntensity = s.blurIntensity,
+                    liquidGlassEnabled = s.liquidGlassEnabled,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 22.dp, vertical = 14.dp),
+                ) {
+                    navTabs.forEachIndexed { idx, tab ->
+                        val selected = pagerState.currentPage == idx
+                        val tint = if (selected) accentColor else inactiveColor
+                        LiquidBottomTab(
+                            onClick = {
+                                haptics.tick()
+                                scope.launch { pagerState.animateScrollToPage(idx) }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = tab.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                color = tint,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -558,6 +599,8 @@ private fun StriderRoot(
                 )
             }
         }
+    }
+    }
     }
 }
 

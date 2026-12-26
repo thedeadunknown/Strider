@@ -102,9 +102,11 @@ class StriderStore(context: Context) {
         put("themeMode", s.themeMode.name)
         put("monetEnabled", s.monetEnabled)
         put("keyColor", s.keyColor)
+        put("pureBlack", s.pureBlack)
         put("blurEnabled", s.blurEnabled)
         put("blurIntensity", s.blurIntensity)
         put("liquidGlassEnabled", s.liquidGlassEnabled)
+        put("floatingBottomBar", s.floatingBottomBar)
         put("toolbarPosition", s.toolbarPosition.name)
         put("autoHideBars", s.autoHideBars)
         put("searchEngine", s.searchEngine.name)
@@ -131,9 +133,11 @@ class StriderStore(context: Context) {
         themeMode = o.optString("themeMode").toEnum(ThemeMode.DARK),
         monetEnabled = o.optBoolean("monetEnabled", false),
         keyColor = o.optInt("keyColor", 0),
+        pureBlack = o.optBoolean("pureBlack", false),
         blurEnabled = o.optBoolean("blurEnabled", true),
         blurIntensity = o.optInt("blurIntensity", 4).coerceIn(2, 20),
         liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
+        floatingBottomBar = o.optBoolean("floatingBottomBar", false),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),
         autoHideBars = o.optBoolean("autoHideBars", false),
         searchEngine = o.optString("searchEngine").toEnum(SearchEngine.DUCKDUCKGO),

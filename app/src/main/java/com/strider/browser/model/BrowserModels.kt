@@ -113,13 +113,15 @@ data class TabState(
 }
 
 data class BrowserSettings(
-    // Exact TrueColorOS appearance defaults
+    // Exact TrueColorOS KSU v3.3.2 appearance defaults
     val themeMode: ThemeMode = ThemeMode.DARK,
     val monetEnabled: Boolean = false,
     val keyColor: Int = 0,
+    val pureBlack: Boolean = false,
     val blurEnabled: Boolean = true,
     val blurIntensity: Int = 4,
     val liquidGlassEnabled: Boolean = true,
+    val floatingBottomBar: Boolean = false,
     // Browser customization
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     val autoHideBars: Boolean = false,

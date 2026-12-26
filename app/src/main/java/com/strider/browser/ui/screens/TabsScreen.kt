@@ -35,24 +35,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.strider.browser.model.BrowserUiState
-import com.strider.browser.ui.components.BlurredTopBarContainer
+import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -64,43 +63,39 @@ fun TabsScreen(
 ) {
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (state.settings.blurEnabled) Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, state.settings.blurEnabled, state.settings.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = "Tabs (${state.tabs.size})",
-                    actions = {
-                        IconButton(onClick = {
-                            haptics.confirm()
-                            viewModel.closeAllTabs()
-                            onJumpToBrowse()
-                        }) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteSweep,
-                                contentDescription = "Close all tabs",
-                                tint = colorScheme.onBackground,
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = "Tabs (${state.tabs.size})",
+                actions = {
+                    GlassIconButton(onClick = {
+                        haptics.confirm()
+                        viewModel.closeAllTabs()
+                        onJumpToBrowse()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Close all tabs",
+                            tint = colorScheme.onBackground,
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollTopAppBar(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -245,6 +240,7 @@ fun TabsScreen(
                     }
                 }
             }
+        }
         }
     }
 }
