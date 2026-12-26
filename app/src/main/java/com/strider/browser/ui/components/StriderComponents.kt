@@ -1,0 +1,382 @@
+package com.strider.browser.ui.components
+
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
+import com.strider.browser.model.Notice
+import com.strider.browser.ui.theme.LocalIsDarkTheme
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+
+enum class HeroTone {
+    GREEN,
+    BLUE,
+    PURPLE,
+    NEUTRAL,
+}
+
+/** Exact TrueColorOS KernelHeroCard styled for Strider. */
+@Composable
+fun StriderHeroCard(
+    title: String,
+    subtitle: String,
+    tag: String?,
+    footer: String,
+    icon: ImageVector,
+    tone: HeroTone,
+    onClick: (() -> Unit)? = null,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val cardColor = when (tone) {
+        HeroTone.GREEN -> when {
+            isDynamicColor -> colorScheme.secondaryContainer
+            isDark -> Color(0xFF1A3825)
+            else -> Color(0xFFDFFAE4)
+        }
+        HeroTone.BLUE -> when {
+            isDynamicColor -> colorScheme.secondaryContainer
+            isDark -> Color(0xFF142A42)
+            else -> Color(0xFFE3F0FF)
+        }
+        HeroTone.PURPLE -> when {
+            isDynamicColor -> colorScheme.tertiaryContainer
+            isDark -> Color(0xFF2B1E3E)
+            else -> Color(0xFFF0E6FF)
+        }
+        HeroTone.NEUTRAL -> colorScheme.surfaceContainer
+    }
+    val iconTint = when (tone) {
+        HeroTone.GREEN -> if (isDynamicColor) colorScheme.primary.copy(alpha = 0.8f) else Color(0xFF36D167)
+        HeroTone.BLUE -> if (isDynamicColor) colorScheme.primary.copy(alpha = 0.8f) else Color(0xFF3B8DF6)
+        HeroTone.PURPLE -> if (isDynamicColor) colorScheme.onTertiaryContainer.copy(alpha = 0.8f) else Color(0xFFA78BFA)
+        HeroTone.NEUTRAL -> colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+    }
+    val tagBg = when (tone) {
+        HeroTone.GREEN -> when {
+            isDynamicColor -> colorScheme.tertiaryContainer
+            isDark -> Color(0xFF315D3E)
+            else -> Color(0xFFB8E8C5)
+        }
+        HeroTone.BLUE -> when {
+            isDynamicColor -> colorScheme.tertiaryContainer
+            isDark -> Color(0xFF23456B)
+            else -> Color(0xFFC2DCFC)
+        }
+        HeroTone.PURPLE -> when {
+            isDynamicColor -> colorScheme.secondaryContainer
+            isDark -> Color(0xFF443061)
+            else -> Color(0xFFDDD0FA)
+        }
+        HeroTone.NEUTRAL -> colorScheme.surfaceVariant
+    }
+    val tagText = when (tone) {
+        HeroTone.GREEN -> when {
+            isDynamicColor -> colorScheme.onTertiaryContainer
+            isDark -> Color(0xFFB8E8C5)
+            else -> Color(0xFF164A29)
+        }
+        HeroTone.BLUE -> when {
+            isDynamicColor -> colorScheme.onTertiaryContainer
+            isDark -> Color(0xFFBEDBFF)
+            else -> Color(0xFF163D6B)
+        }
+        HeroTone.PURPLE -> when {
+            isDynamicColor -> colorScheme.onSecondaryContainer
+            isDark -> Color(0xFFE3D5FF)
+            else -> Color(0xFF3B1F6B)
+        }
+        HeroTone.NEUTRAL -> colorScheme.onSurfaceVariantSummary
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.defaultColors(color = cardColor),
+        onClick = { onClick?.invoke() },
+        showIndication = onClick != null,
+        pressFeedbackType = PressFeedbackType.Tilt,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(126.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset(27.dp, 31.dp),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
+                Icon(
+                    modifier = Modifier.size(110.dp),
+                    imageVector = icon,
+                    tint = iconTint,
+                    contentDescription = null,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Column {
+                    Text(
+                        text = title,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 14.sp,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                        if (!tag.isNullOrBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(tagBg)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = tag,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = tagText,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Text(
+                    text = footer,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.onSurface.copy(alpha = 0.85f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BlurredTopBarContainer(
+    backdrop: Backdrop?,
+    blurEnabled: Boolean,
+    blurDp: Int = 4,
+    content: @Composable () -> Unit,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val surfaceColor = colorScheme.surface
+    Box(
+        modifier = if (backdrop != null && blurEnabled) {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { RectangleShape },
+                effects = {
+                    vibrancy()
+                    blur(blurDp.dp.toPx())
+                },
+                highlight = { Highlight.Default.copy(alpha = 0f) },
+                onDrawSurface = {
+                    drawRect(surfaceColor.copy(alpha = if (isDark) 0.72f else 0.78f))
+                },
+            )
+        } else {
+            Modifier
+        },
+    ) {
+        content()
+    }
+}
+
+/** Floating reflective Liquid Glass capsule matching TrueColorOS's bottom bar aesthetic. */
+@Composable
+fun LiquidGlassPill(
+    backdrop: Backdrop?,
+    isDark: Boolean,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
+    height: Dp = 50.dp,
+    tintOverride: Color? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val isLightTheme = !isDark
+    val blurRadius = (blurIntensity * 5f / 9f).coerceAtLeast(1f)
+    val containerColor = tintOverride ?: when {
+        backdrop == null -> if (isLightTheme) Color(0xFFF6F6F8).copy(alpha = 0.88f) else Color(0xFF1A1A1E).copy(alpha = 0.88f)
+        !blurEnabled -> if (isLightTheme) Color(0xFFFFFFFF) else Color(0xFF1C1C1E)
+        isLightTheme -> Color(0xFFFAFAFA).copy(alpha = 0.62f)
+        else -> Color(0xFF141416).copy(alpha = 0.64f)
+    }
+
+    val surfaceModifier = if (backdrop != null) {
+        modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { Capsule() },
+            effects = {
+                if (blurEnabled) {
+                    vibrancy()
+                    blur(blurRadius.dp.toPx())
+                }
+                if (liquidGlassEnabled) {
+                    lens(16f.dp.toPx(), 20f.dp.toPx())
+                }
+            },
+            highlight = {
+                if (liquidGlassEnabled) Highlight.Default.copy(alpha = 0.85f)
+                else Highlight.Default.copy(alpha = 0.22f)
+            },
+            shadow = {
+                Shadow(
+                    radius = 16.dp,
+                    color = Color.Black.copy(alpha = if (isLightTheme) 0.12f else 0.38f),
+                )
+            },
+            onDrawSurface = { drawRect(containerColor) },
+        )
+    } else {
+        val rimBrush = Brush.verticalGradient(
+            colors = if (isLightTheme) {
+                listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.10f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f))
+            },
+        )
+        modifier
+            .shadow(
+                elevation = 10.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = 0.35f),
+                spotColor = Color.Black.copy(alpha = 0.35f),
+            )
+            .clip(CircleShape)
+            .background(containerColor)
+            .border(0.75.dp, rimBrush, CircleShape)
+    }
+
+    Row(
+        modifier = surfaceModifier
+            .height(height)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+fun NoticeCard(
+    notice: Notice,
+    onDismiss: () -> Unit,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val bg = if (notice.isError) {
+        if (isDark) Color(0xFF3A1A1A) else Color(0xFFFDE8E8)
+    } else {
+        colorScheme.surfaceContainer
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.defaultColors(color = bg),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = notice.text,
+                fontSize = 13.sp,
+                color = colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Dismiss",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.primary,
+            )
+        }
+    }
+}
+
+class AppHaptics(private val view: View) {
+    fun tick() {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    fun tap() {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    fun confirm() {
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(code)
+    }
+}
+
+@Composable
+fun rememberAppHaptics(): AppHaptics {
+    val view = LocalView.current
+    return remember(view) { AppHaptics(view) }
+}

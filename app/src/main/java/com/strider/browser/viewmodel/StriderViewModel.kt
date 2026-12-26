@@ -1,0 +1,633 @@
+package com.strider.browser.viewmodel
+
+import android.app.Application
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewDatabase
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import com.strider.browser.data.AdBlocker
+import com.strider.browser.data.StriderStore
+import com.strider.browser.model.Bookmark
+import com.strider.browser.model.BrowserSettings
+import com.strider.browser.model.BrowserUiState
+import com.strider.browser.model.FindState
+import com.strider.browser.model.HistoryItem
+import com.strider.browser.model.Notice
+import com.strider.browser.model.ScriptType
+import com.strider.browser.model.SearchEngine
+import com.strider.browser.model.Shortcut
+import com.strider.browser.model.TabState
+import com.strider.browser.model.ThemeMode
+import com.strider.browser.model.ToolbarPosition
+import com.strider.browser.model.UserAgentPreset
+import com.strider.browser.model.UserScript
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+class StriderViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = StriderStore(app)
+    private val webViews = mutableMapOf<String, WebView>()
+
+    var uiState by mutableStateOf(
+        BrowserUiState(
+            settings = store.loadSettings(),
+            bookmarks = store.loadBookmarks(),
+            history = store.loadHistory(),
+            shortcuts = store.loadShortcuts(),
+            scripts = store.loadScripts(),
+        ),
+    )
+        private set
+
+    fun getOrTrackWebView(tabId: String, factory: () -> WebView): WebView {
+        return webViews.getOrPut(tabId, factory)
+    }
+
+    fun getWebView(tabId: String): WebView? = webViews[tabId]
+
+    fun activeWebView(): WebView? = webViews[uiState.activeTabId]
+
+    private fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
+        val next = transform(uiState.settings)
+        uiState = uiState.copy(settings = next)
+        store.saveSettings(next)
+    }
+
+    // ---- Theme (exact TrueColorOS controls) ----
+    fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
+    fun setMonetEnabled(enabled: Boolean) = updateSettings { it.copy(monetEnabled = enabled) }
+    fun setKeyColor(argb: Int) = updateSettings { it.copy(keyColor = argb) }
+    fun setBlurEnabled(enabled: Boolean) = updateSettings { it.copy(blurEnabled = enabled) }
+    fun setBlurIntensity(dp: Int) = updateSettings { it.copy(blurIntensity = dp.coerceIn(2, 20)) }
+    fun setLiquidGlassEnabled(enabled: Boolean) = updateSettings { it.copy(liquidGlassEnabled = enabled) }
+
+    // ---- Browser preferences ----
+    fun setToolbarPosition(pos: ToolbarPosition) = updateSettings { it.copy(toolbarPosition = pos) }
+    fun setAutoHideBars(enabled: Boolean) {
+        updateSettings { it.copy(autoHideBars = enabled) }
+        if (!enabled) uiState = uiState.copy(barsHiddenByScroll = false)
+    }
+
+    fun setBarsHiddenByScroll(hidden: Boolean) {
+        if (!uiState.settings.autoHideBars || uiState.barsHiddenByScroll == hidden) return
+        uiState = uiState.copy(barsHiddenByScroll = hidden)
+    }
+
+    fun setSearchEngine(engine: SearchEngine) = updateSettings { it.copy(searchEngine = engine) }
+    fun setCustomSearchUrl(url: String) = updateSettings { it.copy(customSearchUrl = url.trim()) }
+    fun setCustomHomepage(url: String) = updateSettings { it.copy(customHomepage = url.trim()) }
+    fun setUserAgentPreset(preset: UserAgentPreset) {
+        updateSettings { it.copy(userAgentPreset = preset) }
+        applyWebViewSettingsToAll()
+    }
+
+    fun setCustomUserAgent(ua: String) {
+        updateSettings { it.copy(customUserAgent = ua.trim()) }
+        applyWebViewSettingsToAll()
+    }
+
+    fun setAdBlockEnabled(enabled: Boolean) = updateSettings { it.copy(adBlockEnabled = enabled) }
+    fun setBlockPopups(enabled: Boolean) {
+        updateSettings { it.copy(blockPopups = enabled) }
+        applyWebViewSettingsToAll()
+    }
+
+    fun setJavascriptEnabled(enabled: Boolean) {
+        updateSettings { it.copy(javascriptEnabled = enabled) }
+        applyWebViewSettingsToAll()
+    }
+
+    fun setLoadImages(enabled: Boolean) {
+        updateSettings { it.copy(loadImages = enabled) }
+        applyWebViewSettingsToAll()
+    }
+
+    fun setAcceptCookies(enabled: Boolean) {
+        updateSettings { it.copy(acceptCookies = enabled) }
+        CookieManager.getInstance().setAcceptCookie(enabled)
+    }
+
+    fun setThirdPartyCookies(enabled: Boolean) {
+        updateSettings { it.copy(thirdPartyCookies = enabled) }
+        webViews.values.forEach { wv ->
+            CookieManager.getInstance().setAcceptThirdPartyCookies(wv, enabled)
+        }
+    }
+
+    fun setDoNotTrack(enabled: Boolean) = updateSettings { it.copy(doNotTrack = enabled) }
+    fun setForceDarkWeb(enabled: Boolean) {
+        updateSettings { it.copy(forceDarkWeb = enabled) }
+        activeWebView()?.reload()
+    }
+
+    fun setClearOnExit(enabled: Boolean) = updateSettings { it.copy(clearOnExit = enabled) }
+    fun setPullToRefresh(enabled: Boolean) = updateSettings { it.copy(pullToRefresh = enabled) }
+
+    fun toggleAllowlistForCurrentHost() {
+        val host = AdBlocker.normalizeHost(uiState.activeTab.host)
+        if (host.isEmpty() || host == "start page") return
+        val wasAllowed = uiState.settings.allowlistedHosts.contains(host)
+        updateSettings { s ->
+            val next = s.allowlistedHosts.toMutableSet()
+            if (wasAllowed) next.remove(host) else next.add(host)
+            s.copy(allowlistedHosts = next)
+        }
+        activeWebView()?.reload()
+        showNotice(if (wasAllowed) "Shield re-enabled for $host" else "Shield paused for $host")
+    }
+
+    fun addCustomBlockHost(raw: String) {
+        val host = AdBlocker.normalizeHost(raw.removePrefix("https://").removePrefix("http://").substringBefore("/"))
+        if (host.isEmpty()) return
+        updateSettings { it.copy(customBlockHosts = it.customBlockHosts + host) }
+        showNotice("Blocked $host")
+    }
+
+    fun removeCustomBlockHost(host: String) {
+        updateSettings { it.copy(customBlockHosts = it.customBlockHosts - host) }
+    }
+
+    fun onAdBlocked(tabId: String) {
+        val tabs = uiState.tabs.map { tab ->
+            if (tab.id == tabId) tab.copy(blockedCount = tab.blockedCount + 1) else tab
+        }
+        val nextSettings = uiState.settings.copy(totalAdsBlocked = uiState.settings.totalAdsBlocked + 1)
+        uiState = uiState.copy(tabs = tabs, settings = nextSettings)
+    }
+
+    fun persistStats() {
+        store.saveSettings(uiState.settings)
+    }
+
+    // ---- Tabs ----
+    fun newTab(url: String = "", incognito: Boolean = false, select: Boolean = true): String {
+        val targetUrl = if (url.isBlank()) uiState.settings.customHomepage else url
+        val tab = TabState(url = targetUrl, title = if (incognito) "Private tab" else "New tab", isIncognito = incognito)
+        uiState = uiState.copy(
+            tabs = uiState.tabs + tab,
+            activeTabId = if (select) tab.id else uiState.activeTabId,
+            barsHiddenByScroll = false,
+            findState = FindState(),
+        )
+        return tab.id
+    }
+
+    fun selectTab(tabId: String) {
+        if (uiState.tabs.none { it.id == tabId }) return
+        uiState = uiState.copy(
+            activeTabId = tabId,
+            barsHiddenByScroll = false,
+            findState = FindState(),
+        )
+    }
+
+    fun closeTab(tabId: String) {
+        val target = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        webViews.remove(tabId)?.let { wv ->
+            if (target.isIncognito) {
+                wv.clearHistory()
+                wv.clearCache(true)
+            }
+            wv.destroy()
+        }
+        val remaining = uiState.tabs.filterNot { it.id == tabId }
+        if (remaining.isEmpty()) {
+            val replacement = TabState(url = uiState.settings.customHomepage)
+            uiState = uiState.copy(
+                tabs = listOf(replacement),
+                activeTabId = replacement.id,
+                barsHiddenByScroll = false,
+                findState = FindState(),
+            )
+        } else {
+            val nextActive = if (uiState.activeTabId == tabId) remaining.last().id else uiState.activeTabId
+            uiState = uiState.copy(
+                tabs = remaining,
+                activeTabId = nextActive,
+                barsHiddenByScroll = false,
+                findState = FindState(),
+            )
+        }
+    }
+
+    fun closeAllTabs() {
+        webViews.values.forEach { it.destroy() }
+        webViews.clear()
+        val fresh = TabState(url = uiState.settings.customHomepage)
+        uiState = uiState.copy(
+            tabs = listOf(fresh),
+            activeTabId = fresh.id,
+            barsHiddenByScroll = false,
+            findState = FindState(),
+        )
+    }
+
+    fun updateTab(tabId: String, transform: (TabState) -> TabState) {
+        val nextTabs = uiState.tabs.map { if (it.id == tabId) transform(it) else it }
+        uiState = uiState.copy(tabs = nextTabs)
+    }
+
+    fun toggleDesktopMode() {
+        val tab = uiState.activeTab
+        val nextDesktop = !tab.desktopMode
+        updateTab(tab.id) { it.copy(desktopMode = nextDesktop) }
+        webViews[tab.id]?.let { wv ->
+            applySettingsToWebView(wv, nextDesktop)
+            wv.reload()
+        }
+        showNotice(if (nextDesktop) "Desktop site enabled" else "Mobile site enabled")
+    }
+
+    // ---- Navigation ----
+    fun resolveInputToUrl(input: String): String {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return ""
+        val lower = trimmed.lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://") || lower.startsWith("about:")) {
+            return trimmed
+        }
+        val looksLikeUrl = !trimmed.contains(' ') &&
+            (trimmed.contains('.') || lower.startsWith("localhost") || trimmed.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+(:\\d+)?(/.*)?$")))
+        if (looksLikeUrl) return "https://$trimmed"
+
+        val template = if (uiState.settings.searchEngine == SearchEngine.CUSTOM && uiState.settings.customSearchUrl.contains("%s")) {
+            uiState.settings.customSearchUrl
+        } else {
+            uiState.settings.searchEngine.searchUrl
+        }
+        val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
+        return template.replace("%s", encoded)
+    }
+
+    fun navigate(input: String, tabId: String = uiState.activeTabId) {
+        val url = resolveInputToUrl(input)
+        uiState = uiState.copy(
+            addressEditorOpen = false,
+            menuSheetOpen = false,
+            barsHiddenByScroll = false,
+            findState = FindState(),
+        )
+        if (url.isBlank()) {
+            updateTab(tabId) { it.copy(url = "", title = "New tab", isLoading = false, progress = 0) }
+            return
+        }
+        updateTab(tabId) { it.copy(url = url, isLoading = true, blockedCount = 0) }
+        webViews[tabId]?.let { wv ->
+            val headers = if (uiState.settings.doNotTrack) mapOf("DNT" to "1") else emptyMap()
+            wv.loadUrl(url, headers)
+        }
+    }
+
+    fun goHome() {
+        val home = uiState.settings.customHomepage
+        navigate(home)
+    }
+
+    fun goBack(): Boolean {
+        val tab = uiState.activeTab
+        val wv = webViews[tab.id]
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            return true
+        }
+        if (!tab.isStartPage) {
+            updateTab(tab.id) {
+                it.copy(url = "", title = if (it.isIncognito) "Private tab" else "New tab", isLoading = false, canGoBack = false)
+            }
+            return true
+        }
+        return false
+    }
+
+    fun goForward() {
+        activeWebView()?.let { if (it.canGoForward()) it.goForward() }
+    }
+
+    fun reloadOrStop() {
+        val tab = uiState.activeTab
+        val wv = webViews[tab.id] ?: return
+        if (tab.isLoading) wv.stopLoading() else wv.reload()
+    }
+
+    // ---- Find in page ----
+    fun openFind() {
+        uiState = uiState.copy(findState = FindState(active = true), menuSheetOpen = false)
+    }
+
+    fun updateFindQuery(query: String) {
+        uiState = uiState.copy(findState = uiState.findState.copy(query = query))
+        val wv = activeWebView() ?: return
+        if (query.isEmpty()) {
+            wv.clearMatches()
+            uiState = uiState.copy(findState = uiState.findState.copy(currentMatch = 0, totalMatches = 0))
+        } else {
+            wv.findAllAsync(query)
+        }
+    }
+
+    fun findNext(forward: Boolean) {
+        activeWebView()?.findNext(forward)
+    }
+
+    fun onFindMatches(activeOrdinal: Int, totalMatches: Int) {
+        uiState = uiState.copy(
+            findState = uiState.findState.copy(
+                currentMatch = if (totalMatches > 0) activeOrdinal + 1 else 0,
+                totalMatches = totalMatches,
+            ),
+        )
+    }
+
+    fun closeFind() {
+        activeWebView()?.clearMatches()
+        uiState = uiState.copy(findState = FindState())
+    }
+
+    // ---- Overlays ----
+    fun setAddressEditorOpen(open: Boolean) {
+        uiState = uiState.copy(addressEditorOpen = open, menuSheetOpen = false)
+    }
+
+    fun setMenuSheetOpen(open: Boolean) {
+        uiState = uiState.copy(menuSheetOpen = open)
+    }
+
+    fun showNotice(text: String, isError: Boolean = false) {
+        uiState = uiState.copy(notice = Notice(text, isError))
+    }
+
+    fun dismissNotice() {
+        uiState = uiState.copy(notice = null)
+    }
+
+    // ---- Bookmarks ----
+    fun isBookmarked(url: String): Boolean = url.isNotBlank() && uiState.bookmarks.any { it.url == url }
+
+    fun toggleCurrentBookmark() {
+        val tab = uiState.activeTab
+        if (tab.url.isBlank()) return
+        if (isBookmarked(tab.url)) {
+            removeBookmarkByUrl(tab.url)
+            showNotice("Removed bookmark")
+        } else {
+            addBookmark(tab.title.ifBlank { tab.host }, tab.url)
+            showNotice("Bookmarked ${tab.host}")
+        }
+    }
+
+    fun addBookmark(title: String, rawUrl: String) {
+        val url = resolveInputToUrl(rawUrl)
+        if (url.isBlank()) return
+        val next = listOf(Bookmark(title = title.ifBlank { url }, url = url)) +
+            uiState.bookmarks.filterNot { it.url == url }
+        uiState = uiState.copy(bookmarks = next)
+        store.saveBookmarks(next)
+    }
+
+    fun removeBookmark(id: String) {
+        val next = uiState.bookmarks.filterNot { it.id == id }
+        uiState = uiState.copy(bookmarks = next)
+        store.saveBookmarks(next)
+    }
+
+    private fun removeBookmarkByUrl(url: String) {
+        val next = uiState.bookmarks.filterNot { it.url == url }
+        uiState = uiState.copy(bookmarks = next)
+        store.saveBookmarks(next)
+    }
+
+    // ---- History ----
+    fun recordHistory(tabId: String, title: String, url: String) {
+        val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        if (tab.isIncognito || url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
+        val deduped = uiState.history.filterNot { it.url == url }
+        val next = (listOf(HistoryItem(title = title.ifBlank { url }, url = url)) + deduped).take(300)
+        uiState = uiState.copy(history = next)
+        store.saveHistory(next)
+    }
+
+    fun removeHistoryItem(id: String) {
+        val next = uiState.history.filterNot { it.id == id }
+        uiState = uiState.copy(history = next)
+        store.saveHistory(next)
+    }
+
+    fun clearHistory() {
+        uiState = uiState.copy(history = emptyList())
+        store.saveHistory(emptyList())
+        showNotice("History cleared")
+    }
+
+    // ---- Start page shortcuts ----
+    fun addShortcut(title: String, rawUrl: String) {
+        val url = resolveInputToUrl(rawUrl)
+        if (url.isBlank()) return
+        val next = uiState.shortcuts + Shortcut(title = title.ifBlank { Uri.parse(url).host ?: url }, url = url)
+        uiState = uiState.copy(shortcuts = next)
+        store.saveShortcuts(next)
+    }
+
+    fun removeShortcut(id: String) {
+        val next = uiState.shortcuts.filterNot { it.id == id }
+        uiState = uiState.copy(shortcuts = next)
+        store.saveShortcuts(next)
+    }
+
+    // ---- Userscripts / Custom CSS ----
+    fun saveScript(script: UserScript) {
+        val exists = uiState.scripts.any { it.id == script.id }
+        val next = if (exists) {
+            uiState.scripts.map { if (it.id == script.id) script else it }
+        } else {
+            listOf(script) + uiState.scripts
+        }
+        uiState = uiState.copy(scripts = next)
+        store.saveScripts(next)
+    }
+
+    fun toggleScript(id: String, enabled: Boolean) {
+        val next = uiState.scripts.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        uiState = uiState.copy(scripts = next)
+        store.saveScripts(next)
+    }
+
+    fun deleteScript(id: String) {
+        val next = uiState.scripts.filterNot { it.id == id }
+        uiState = uiState.copy(scripts = next)
+        store.saveScripts(next)
+    }
+
+    fun injectScriptsAndStyles(webView: WebView, url: String) {
+        val host = AdBlocker.normalizeHost(runCatching { Uri.parse(url).host }.getOrNull())
+        if (uiState.settings.forceDarkWeb) {
+            val darkCss = """
+                html { filter: invert(0.9) hue-rotate(180deg) !important; background: #111 !important; }
+                img, video, picture, canvas, svg, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }
+            """.trimIndent()
+            injectCss(webView, "strider-force-dark", darkCss)
+        }
+        uiState.scripts.filter { it.enabled && hostMatches(host, it.hostPattern) }.forEach { script ->
+            when (script.type) {
+                ScriptType.CSS -> injectCss(webView, "strider-css-${script.id}", script.code)
+                ScriptType.JS -> webView.evaluateJavascript(script.code, null)
+            }
+        }
+    }
+
+    private fun injectCss(webView: WebView, styleId: String, css: String) {
+        val quoted = JSONObject.quote(css)
+        val js = """
+            (function(){
+              var id = '$styleId';
+              var el = document.getElementById(id);
+              if(!el){
+                el = document.createElement('style');
+                el.id = id;
+                (document.head || document.documentElement).appendChild(el);
+              }
+              el.textContent = $quoted;
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun hostMatches(host: String, pattern: String): Boolean {
+        val p = pattern.trim().lowercase().removePrefix("www.")
+        if (p.isEmpty() || p == "*") return true
+        val cleaned = p.removePrefix("*.")
+        return host == cleaned || host.endsWith(".$cleaned")
+    }
+
+    // ---- WebView configuration & cleanup ----
+    fun applySettingsToWebView(webView: WebView, desktopMode: Boolean) {
+        val s = uiState.settings
+        webView.settings.apply {
+            javaScriptEnabled = s.javascriptEnabled
+            domStorageEnabled = true
+            loadsImagesAutomatically = s.loadImages
+            javaScriptCanOpenWindowsAutomatically = !s.blockPopups
+            setSupportMultipleWindows(false)
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(true)
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = true
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = when {
+                desktopMode -> UserAgentPreset.DESKTOP.userAgent
+                s.userAgentPreset == UserAgentPreset.CUSTOM && s.customUserAgent.isNotBlank() -> s.customUserAgent
+                s.userAgentPreset.userAgent != null -> s.userAgentPreset.userAgent
+                else -> null
+            }
+        }
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(s.acceptCookies)
+        cm.setAcceptThirdPartyCookies(webView, s.thirdPartyCookies)
+    }
+
+    private fun applyWebViewSettingsToAll() {
+        uiState.tabs.forEach { tab ->
+            webViews[tab.id]?.let { applySettingsToWebView(it, tab.desktopMode) }
+        }
+    }
+
+    fun clearBrowsingData(includeHistory: Boolean = true) {
+        val ctx = getApplication<Application>()
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        WebStorage.getInstance().deleteAllData()
+        WebViewDatabase.getInstance(ctx).clearFormData()
+        webViews.values.forEach { it.clearCache(true) }
+        if (includeHistory) {
+            uiState = uiState.copy(history = emptyList())
+            store.saveHistory(emptyList())
+        }
+        showNotice("Browsing data cleared")
+    }
+
+    fun enqueueDownload(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String,
+    ) {
+        val ctx = getApplication<Application>()
+        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        runCatching {
+            val req = DownloadManager.Request(Uri.parse(url)).apply {
+                setMimeType(mimeType)
+                addRequestHeader("User-Agent", userAgent)
+                CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
+                setTitle(fileName)
+                setDescription("Downloading via Strider")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            }
+            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(req)
+            showNotice("Downloading $fileName")
+        }.onFailure {
+            showNotice("Download failed: ${it.localizedMessage}", isError = true)
+        }
+    }
+
+    // ---- Backup & restore ----
+    fun buildBackupJson(): String = store.exportBackup(
+        settings = uiState.settings,
+        bookmarks = uiState.bookmarks,
+        shortcuts = uiState.shortcuts,
+        scripts = uiState.scripts,
+    )
+
+    fun restoreFromBackupJson(json: String) {
+        runCatching {
+            val data = store.importBackup(json)
+            data.settings?.let {
+                store.saveSettings(it)
+                uiState = uiState.copy(settings = it)
+            }
+            data.bookmarks?.let {
+                store.saveBookmarks(it)
+                uiState = uiState.copy(bookmarks = it)
+            }
+            data.shortcuts?.let {
+                store.saveShortcuts(it)
+                uiState = uiState.copy(shortcuts = it)
+            }
+            data.scripts?.let {
+                store.saveScripts(it)
+                uiState = uiState.copy(scripts = it)
+            }
+            applyWebViewSettingsToAll()
+            showNotice("Backup restored")
+        }.onFailure {
+            showNotice("Invalid backup file", isError = true)
+        }
+    }
+
+    fun onAppExit() {
+        persistStats()
+        if (uiState.settings.clearOnExit) {
+            clearBrowsingData(includeHistory = true)
+        }
+    }
+
+    override fun onCleared() {
+        persistStats()
+        webViews.values.forEach { it.destroy() }
+        webViews.clear()
+        super.onCleared()
+    }
+}

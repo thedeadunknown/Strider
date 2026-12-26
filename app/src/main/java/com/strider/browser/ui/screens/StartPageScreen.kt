@@ -1,0 +1,446 @@
+package com.strider.browser.ui.screens
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.strider.browser.model.BrowserUiState
+import com.strider.browser.model.Shortcut
+import com.strider.browser.ui.components.BlurredTopBarContainer
+import com.strider.browser.ui.components.HeroTone
+import com.strider.browser.ui.components.NoticeCard
+import com.strider.browser.ui.components.StriderHeroCard
+import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.viewmodel.StriderViewModel
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.window.WindowDialog
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun StartPageScreen(
+    state: BrowserUiState,
+    viewModel: StriderViewModel,
+    topPadding: Dp,
+    bottomPadding: Dp,
+) {
+    val tab = state.activeTab
+    val settings = state.settings
+    val haptics = rememberAppHaptics()
+    val scrollBehavior = MiuixScrollBehavior()
+    val surfaceColor = colorScheme.surface
+    val contentBackdrop = rememberLayerBackdrop {
+        drawRect(surfaceColor)
+        drawContent()
+    }
+    val barColor = if (settings.blurEnabled) androidx.compose.ui.graphics.Color.Transparent else surfaceColor
+
+    var addDialogOpen by remember { mutableStateOf(false) }
+    var deleteCandidate by remember { mutableStateOf<Shortcut?>(null) }
+
+    Scaffold(
+        topBar = {
+            BlurredTopBarContainer(contentBackdrop, settings.blurEnabled, settings.blurIntensity) {
+                TopAppBar(
+                    color = barColor,
+                    title = if (tab.isIncognito) "Private tab" else "Strider",
+                    actions = {
+                        IconButton(onClick = {
+                            haptics.tap()
+                            addDialogOpen = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add shortcut",
+                                tint = colorScheme.onBackground,
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(contentBackdrop)
+                .scrollEndHaptic()
+                .overScrollVertical()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = innerPadding.calculateTopPadding() + topPadding + 8.dp,
+                bottom = bottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            state.notice?.let { notice ->
+                item {
+                    NoticeCard(notice = notice, onDismiss = { viewModel.dismissNotice() })
+                }
+            }
+
+            // Hero status card matching TrueColorOS KernelHeroCard
+            item {
+                val (title, subtitle, tag, footer, tone, icon) = if (tab.isIncognito) {
+                    HeroData(
+                        title = "Private browsing",
+                        subtitle = "History & cache discarded on close",
+                        tag = "Incognito",
+                        footer = if (settings.adBlockEnabled) "${settings.totalAdsBlocked} trackers blocked overall" else "Shield paused",
+                        tone = HeroTone.PURPLE,
+                        icon = Icons.Rounded.DarkMode,
+                    )
+                } else if (settings.adBlockEnabled) {
+                    HeroData(
+                        title = "Shields active",
+                        subtitle = "${settings.totalAdsBlocked} ads & trackers blocked",
+                        tag = "Protected",
+                        footer = "Search engine · ${settings.searchEngine.label}",
+                        tone = HeroTone.BLUE,
+                        icon = Icons.Rounded.Shield,
+                    )
+                } else {
+                    HeroData(
+                        title = "Shields paused",
+                        subtitle = "Tap to turn ad blocking back on",
+                        tag = "Off",
+                        footer = "Search engine · ${settings.searchEngine.label}",
+                        tone = HeroTone.NEUTRAL,
+                        icon = Icons.Rounded.Shield,
+                    )
+                }
+
+                StriderHeroCard(
+                    title = title,
+                    subtitle = subtitle,
+                    tag = tag,
+                    footer = footer,
+                    icon = icon,
+                    tone = tone,
+                    onClick = {
+                        haptics.confirm()
+                        if (tab.isIncognito) {
+                            viewModel.newTab(incognito = false)
+                        } else {
+                            viewModel.setAdBlockEnabled(!settings.adBlockEnabled)
+                        }
+                    },
+                )
+            }
+
+            // Quick search bar trigger card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        haptics.tap()
+                        viewModel.setAddressEditorOpen(true)
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Search with ${settings.searchEngine.label} or enter URL",
+                            fontSize = 15.sp,
+                            color = colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Speed dial shortcuts card (3-column grid inside TrueColorOS card)
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Shortcuts",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = "Hold to remove",
+                                fontSize = 11.5.sp,
+                                color = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                            )
+                        }
+                        val rows = state.shortcuts.chunked(3)
+                        rows.forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                rowItems.forEach { shortcut ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(colorScheme.surface)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    haptics.tap()
+                                                    viewModel.navigate(shortcut.url)
+                                                },
+                                                onLongClick = {
+                                                    haptics.confirm()
+                                                    deleteCandidate = shortcut
+                                                },
+                                            )
+                                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(colorScheme.primary.copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = shortcut.title.take(1).uppercase(),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colorScheme.primary,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = shortcut.title,
+                                            fontSize = 12.sp,
+                                            color = colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        if (state.shortcuts.isEmpty()) {
+                            Text(
+                                text = "Tap + above to pin your favorite sites.",
+                                fontSize = 13.sp,
+                                color = colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (addDialogOpen) {
+        AddShortcutDialog(
+            onDismiss = { addDialogOpen = false },
+            onAdd = { title, url ->
+                viewModel.addShortcut(title, url)
+                addDialogOpen = false
+            },
+        )
+    }
+
+    deleteCandidate?.let { target ->
+        WindowDialog(
+            show = true,
+            title = "Remove shortcut?",
+            summary = "${target.title} (${target.url})",
+            onDismissRequest = { deleteCandidate = null },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "Cancel",
+                    onClick = { deleteCandidate = null },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "Remove",
+                    onClick = {
+                        haptics.confirm()
+                        viewModel.removeShortcut(target.id)
+                        deleteCandidate = null
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddShortcutDialog(
+    onDismiss: () -> Unit,
+    onAdd: (title: String, url: String) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+
+    WindowDialog(
+        show = true,
+        title = "Add shortcut",
+        summary = "Pin a website to Strider's start page.",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StriderInputBox(
+                value = title,
+                onValueChange = { title = it },
+                placeholder = "Title (e.g. GitHub)",
+            )
+            StriderInputBox(
+                value = url,
+                onValueChange = { url = it },
+                placeholder = "URL (e.g. github.com)",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "Add",
+                    onClick = {
+                        if (url.isNotBlank()) onAdd(title, url)
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun StriderInputBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    singleLine: Boolean = true,
+    minHeight: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colorScheme.surface)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                fontSize = 14.sp,
+                color = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            textStyle = TextStyle(
+                color = colorScheme.onSurface,
+                fontSize = 14.sp,
+            ),
+            cursorBrush = SolidColor(colorScheme.primary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (singleLine) Dp.Unspecified else minHeight),
+        )
+    }
+}
+
+private data class HeroData(
+    val title: String,
+    val subtitle: String,
+    val tag: String?,
+    val footer: String,
+    val tone: HeroTone,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+)
