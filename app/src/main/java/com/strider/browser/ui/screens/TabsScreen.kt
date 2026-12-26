@@ -1,5 +1,6 @@
 package com.strider.browser.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,6 +66,9 @@ fun TabsScreen(
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
+    // Observe preview updates so thumbnails appear immediately once captured.
+    @Suppress("UNUSED_VARIABLE")
+    val previewTick = viewModel.previewVersion
 
     Scaffold(
         topBar = {
@@ -146,6 +151,7 @@ fun TabsScreen(
                             } else {
                                 colorScheme.surfaceContainer
                             }
+                            val preview = viewModel.getTabPreview(tab.id)
                             Card(
                                 modifier = Modifier
                                     .weight(1f)
@@ -160,9 +166,8 @@ fun TabsScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(116.dp)
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween,
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -172,9 +177,9 @@ fun TabsScreen(
                                             imageVector = if (tab.isIncognito) Icons.Rounded.DarkMode else Icons.Rounded.Public,
                                             contentDescription = null,
                                             tint = if (active) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(15.dp),
                                         )
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = tab.host,
                                             fontSize = 11.5.sp,
@@ -185,8 +190,8 @@ fun TabsScreen(
                                         )
                                         Box(
                                             modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(7.dp))
                                                 .clickable {
                                                     haptics.tap()
                                                     viewModel.closeTab(tab.id)
@@ -197,40 +202,71 @@ fun TabsScreen(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = "Close tab",
                                                 tint = colorScheme.onSurfaceVariantSummary,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(14.dp),
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = tab.title.ifBlank { tab.host },
-                                        fontSize = 14.5.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (tab.blockedCount > 0) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Shield,
-                                                contentDescription = null,
-                                                tint = colorScheme.primary,
-                                                modifier = Modifier.size(12.dp),
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = "${tab.blockedCount} blocked",
-                                                fontSize = 11.sp,
-                                                color = colorScheme.primary,
+
+                                    // Website preview thumbnail
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(136.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(colorScheme.surface),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (preview != null) {
+                                            Image(
+                                                bitmap = preview,
+                                                contentDescription = tab.title,
+                                                contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                         } else {
-                                            Text(
-                                                text = if (tab.isIncognito) "Private" else if (active) "Active" else "Tap to open",
-                                                fontSize = 11.sp,
-                                                color = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
+                                            Icon(
+                                                imageVector = if (tab.isIncognito) Icons.Rounded.DarkMode else Icons.Rounded.Public,
+                                                contentDescription = null,
+                                                tint = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
+                                                modifier = Modifier.size(38.dp),
                                             )
                                         }
+                                        if (tab.blockedCount > 0) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(6.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color.Black.copy(alpha = 0.65f))
+                                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Shield,
+                                                    contentDescription = null,
+                                                    tint = colorScheme.primary,
+                                                    modifier = Modifier.size(11.dp),
+                                                )
+                                                Spacer(Modifier.width(3.dp))
+                                                Text(
+                                                    text = "${tab.blockedCount}",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color.White,
+                                                )
+                                            }
+                                        }
                                     }
+
+                                    Text(
+                                        text = tab.title.ifBlank { tab.host },
+                                        fontSize = 13.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

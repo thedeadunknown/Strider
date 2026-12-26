@@ -1,11 +1,13 @@
 package com.strider.browser.ui.screens
 
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,21 +34,36 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.ui.text.style.TextAlign
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -330,162 +350,380 @@ fun FindInPageBar(
     }
 }
 
+private data class MenuActionItem(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** Via-browser style rounded bottom Menu sheet with 5x2 swipeable icon grid + Exit/Collapse row. */
 @Composable
-fun BrowserMenuDialog(
+fun BrowserMenuSheet(
     state: BrowserUiState,
     viewModel: StriderViewModel,
     onDismiss: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenScripts: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onExitApp: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val haptics = rememberAppHaptics()
+    val isDark = com.strider.browser.ui.theme.LocalIsDarkTheme.current
     val tab = state.activeTab
     val bookmarked = viewModel.isBookmarked(tab.url)
     val host = AdBlocker.normalizeHost(tab.host)
     val hostAllowed = host.isNotEmpty() && state.settings.allowlistedHosts.contains(host)
+    val menuPager = rememberPagerState(initialPage = 0, pageCount = { 2 })
 
-    WindowDialog(
-        show = true,
-        title = if (tab.isStartPage) "Strider" else tab.host,
-        summary = if (tab.isStartPage) "Quick actions" else "${tab.blockedCount} blocked on this tab",
-        onDismissRequest = onDismiss,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MenuTile(
-                    icon = Icons.Rounded.Add,
-                    label = "New tab",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tap()
-                        viewModel.newTab(incognito = false)
-                        onDismiss()
-                    },
+    val page1 = listOf(
+        MenuActionItem(
+            icon = if (isDark) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
+            label = if (isDark) "Day mode" else "Night mode",
+            onClick = {
+                haptics.tick()
+                viewModel.setThemeMode(
+                    if (isDark) com.strider.browser.model.ThemeMode.LIGHT
+                    else com.strider.browser.model.ThemeMode.DARK,
                 )
-                MenuTile(
-                    icon = Icons.Rounded.DarkMode,
-                    label = "Private",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tap()
-                        viewModel.newTab(incognito = true)
-                        onDismiss()
-                    },
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.StarOutline,
+            label = "Bookmarks",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                onOpenBookmarks()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.History,
+            label = "History",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                onOpenHistory()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.FileDownload,
+            label = "Downloads",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                runCatching {
+                    ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                }.onFailure {
+                    viewModel.showNotice("No downloads app found", isError = true)
+                }
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.VisibilityOff,
+            label = "Incognito\nmode",
+            active = tab.isIncognito,
+            onClick = {
+                haptics.tap()
+                viewModel.newTab(incognito = true)
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Share,
+            label = "Share",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                if (!tab.isStartPage) {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, tab.url)
+                        putExtra(Intent.EXTRA_SUBJECT, tab.title)
+                    }
+                    ctx.startActivity(Intent.createChooser(intent, "Share page"))
+                } else {
+                    viewModel.showNotice("Open a website to share")
+                }
+            },
+        ),
+        MenuActionItem(
+            icon = if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd,
+            label = if (bookmarked) "Bookmarked" else "Add bookmark",
+            active = bookmarked,
+            onClick = {
+                haptics.confirm()
+                if (!tab.isStartPage) {
+                    viewModel.toggleCurrentBookmark()
+                } else {
+                    viewModel.showNotice("Open a website to bookmark")
+                }
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.DesktopWindows,
+            label = "Desktop site",
+            active = tab.desktopMode,
+            onClick = {
+                haptics.tick()
+                viewModel.toggleDesktopMode()
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Build,
+            label = "Tools",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                onOpenScripts()
+            },
+        ),
+        MenuActionItem(
+            icon = MiuixIcons.Symbol.AppSettings.toImageVector(),
+            label = "Settings",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                onOpenSettings()
+            },
+        ),
+    )
+
+    val page2 = listOf(
+        MenuActionItem(
+            icon = Icons.Rounded.FindInPage,
+            label = "Find in page",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                viewModel.openFind()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Contrast,
+            label = "Force dark",
+            active = state.settings.forceDarkWeb,
+            onClick = {
+                haptics.tick()
+                viewModel.setForceDarkWeb(!state.settings.forceDarkWeb)
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Shield,
+            label = if (hostAllowed) "Shield off" else "Ad shield",
+            active = !hostAllowed && state.settings.adBlockEnabled,
+            onClick = {
+                haptics.confirm()
+                if (!tab.isStartPage) viewModel.toggleAllowlistForCurrentHost()
+                else viewModel.setAdBlockEnabled(!state.settings.adBlockEnabled)
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.ContentCopy,
+            label = "Copy URL",
+            onClick = {
+                haptics.tap()
+                if (!tab.isStartPage) {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
+                    viewModel.showNotice("URL copied")
+                } else {
+                    viewModel.showNotice("Open a website first")
+                }
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Refresh,
+            label = "Reload",
+            onClick = {
+                haptics.tap()
+                viewModel.reloadOrStop()
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Add,
+            label = "New tab",
+            onClick = {
+                haptics.tap()
+                viewModel.newTab(incognito = false)
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Palette,
+            label = "Theme",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                onOpenTheme()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.HideImage,
+            label = "No images",
+            active = !state.settings.loadImages,
+            onClick = {
+                haptics.tick()
+                viewModel.setLoadImages(!state.settings.loadImages)
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.DeleteOutline,
+            label = "Clear data",
+            onClick = {
+                haptics.confirm()
+                viewModel.clearBrowsingData(includeHistory = true)
+                onDismiss()
+            },
+        ),
+        MenuActionItem(
+            icon = Icons.Rounded.Home,
+            label = "Start page",
+            onClick = {
+                haptics.tap()
+                viewModel.goHome()
+                onDismiss()
+            },
+        ),
+    )
+
+    val pages = listOf(page1, page2)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Dimmed backdrop tap-to-dismiss
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(colorScheme.surfaceContainer)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
                 )
-                MenuTile(
-                    icon = Icons.Rounded.Home,
-                    label = "Home",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tap()
-                        viewModel.goHome()
-                        onDismiss()
-                    },
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MenuTile(
-                    icon = if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    label = if (bookmarked) "Saved" else "Bookmark",
-                    active = bookmarked,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.confirm()
-                        viewModel.toggleCurrentBookmark()
-                        onDismiss()
-                    },
-                )
-                MenuTile(
-                    icon = Icons.Rounded.DesktopWindows,
-                    label = "Desktop",
-                    active = tab.desktopMode,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tick()
-                        viewModel.toggleDesktopMode()
-                        onDismiss()
-                    },
-                )
-                MenuTile(
-                    icon = Icons.Rounded.FindInPage,
-                    label = "Find",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tap()
-                        viewModel.openFind()
-                    },
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MenuTile(
-                    icon = Icons.Rounded.Shield,
-                    label = if (hostAllowed) "Shield off" else "Shield on",
-                    active = !hostAllowed && state.settings.adBlockEnabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.confirm()
-                        viewModel.toggleAllowlistForCurrentHost()
-                        onDismiss()
-                    },
-                )
-                MenuTile(
-                    icon = Icons.Rounded.Code,
-                    label = "Scripts",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tap()
-                        onDismiss()
-                        onOpenScripts()
-                    },
-                )
-                MenuTile(
-                    icon = Icons.Rounded.Refresh,
-                    label = "Reload",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.tap()
-                        viewModel.reloadOrStop()
-                        onDismiss()
-                    },
-                )
-            }
-            if (!tab.isStartPage) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MenuTile(
-                        icon = Icons.Rounded.ContentCopy,
-                        label = "Copy URL",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
-                            viewModel.showNotice("URL copied")
-                            onDismiss()
-                        },
-                    )
-                    MenuTile(
-                        icon = Icons.Rounded.Share,
-                        label = "Share",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, tab.url)
-                                putExtra(Intent.EXTRA_SUBJECT, tab.title)
+                .navigationBarsPadding()
+                .padding(top = 22.dp, bottom = 8.dp),
+        ) {
+            HorizontalPager(
+                state = menuPager,
+                modifier = Modifier.fillMaxWidth(),
+            ) { pageIndex ->
+                val items = pages[pageIndex]
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    items.chunked(5).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            rowItems.forEach { item ->
+                                ViaMenuTile(
+                                    item = item,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                            ctx.startActivity(Intent.createChooser(intent, "Share page"))
-                            onDismiss()
-                        },
+                            repeat(5 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Pager dots (just like Via browser)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(pages.size) { idx ->
+                    val selected = menuPager.currentPage == idx
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) colorScheme.onSurface.copy(alpha = 0.72f)
+                                else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.30f),
+                            ),
                     )
-                    MenuTile(
-                        icon = Icons.Rounded.DarkMode,
-                        label = "Site dark",
-                        active = state.settings.forceDarkWeb,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptics.tick()
-                            viewModel.setForceDarkWeb(!state.settings.forceDarkWeb)
-                            onDismiss()
-                        },
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Subtle divider + Exit / Collapse row
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f)),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        haptics.confirm()
+                        onDismiss()
+                        onExitApp()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = "Exit Strider",
+                        tint = colorScheme.onSurface.copy(alpha = 0.85f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Close menu",
+                        tint = colorScheme.onSurface.copy(alpha = 0.85f),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             }
@@ -494,31 +732,33 @@ fun BrowserMenuDialog(
 }
 
 @Composable
-private fun MenuTile(
-    icon: ImageVector,
-    label: String,
-    active: Boolean = false,
+private fun ViaMenuTile(
+    item: MenuActionItem,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
 ) {
-    val bg = if (active) colorScheme.primary.copy(alpha = 0.18f) else colorScheme.surface
-    val tint = if (active) colorScheme.primary else colorScheme.onSurface
+    val tint = if (item.active) colorScheme.primary else colorScheme.onSurface.copy(alpha = 0.90f)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 6.dp),
+            .clickable(onClick = item.onClick)
+            .padding(vertical = 8.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(5.dp))
+        Icon(
+            imageVector = item.icon,
+            contentDescription = item.label,
+            tint = tint,
+            modifier = Modifier.size(25.dp),
+        )
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = label,
+            text = item.label,
             fontSize = 11.5.sp,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-            color = tint,
-            maxLines = 1,
+            lineHeight = 14.sp,
+            fontWeight = if (item.active) FontWeight.Medium else FontWeight.Normal,
+            color = if (item.active) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

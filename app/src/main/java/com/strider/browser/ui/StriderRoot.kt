@@ -1,6 +1,7 @@
 package com.strider.browser.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -52,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
@@ -95,7 +97,7 @@ import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.ui.liquid.LiquidBottomTab
 import com.strider.browser.ui.liquid.LiquidBottomTabs
 import com.strider.browser.ui.screens.AddressEditorOverlay
-import com.strider.browser.ui.screens.BrowserMenuDialog
+import com.strider.browser.ui.screens.BrowserMenuSheet
 import com.strider.browser.ui.screens.FindInPageBar
 import com.strider.browser.ui.screens.LibraryScreen
 import com.strider.browser.ui.screens.ScriptsScreen
@@ -116,10 +118,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -162,14 +161,18 @@ private fun StriderRoot(
     val isDark = LocalIsDarkTheme.current
     val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
+    val context = LocalContext.current
     val navTabs = listOf(
         NavTab("Home", Icons.Filled.Public),
         NavTab(if (state.tabs.size > 1) "Tabs (${state.tabs.size})" else "Tabs", Icons.Filled.Layers),
         NavTab("Library", Icons.Filled.Bookmark),
-        NavTab("Settings", MiuixIcons.Symbol.AppSettings.toImageVector()),
+        NavTab("Menu", Icons.Filled.Menu),
     )
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { navTabs.size })
+    // Pager has 3 real pages (Home=0, Tabs=1, Library=2); Menu (index 3) opens the Via-style bottom sheet.
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
 
+    var librarySection by rememberSaveable { mutableStateOf(0) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var themeOpen by rememberSaveable { mutableStateOf(false) }
     var scriptsOpen by rememberSaveable { mutableStateOf(false) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
@@ -181,27 +184,35 @@ private fun StriderRoot(
         customVideoView = null
         customVideoCallback = null
     }
-    BackHandler(enabled = customVideoView == null && state.addressEditorOpen) {
+    BackHandler(enabled = customVideoView == null && state.menuSheetOpen) {
+        viewModel.setMenuSheetOpen(false)
+    }
+    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && state.addressEditorOpen) {
         viewModel.setAddressEditorOpen(false)
     }
-    BackHandler(enabled = customVideoView == null && !state.addressEditorOpen && state.findState.active) {
+    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && state.findState.active) {
         viewModel.closeFind()
     }
-    BackHandler(enabled = customVideoView == null && !state.addressEditorOpen && !state.findState.active && themeOpen) {
+    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && themeOpen) {
         themeOpen = false
     }
-    BackHandler(enabled = customVideoView == null && !state.addressEditorOpen && !state.findState.active && !themeOpen && scriptsOpen) {
+    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && !themeOpen && scriptsOpen) {
         scriptsOpen = false
     }
-    BackHandler(enabled = customVideoView == null && !state.addressEditorOpen && !state.findState.active && !themeOpen && !scriptsOpen && pagerState.currentPage != 0) {
+    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && !themeOpen && !scriptsOpen && settingsOpen) {
+        settingsOpen = false
+    }
+    BackHandler(enabled = customVideoView == null && !state.menuSheetOpen && !state.addressEditorOpen && !state.findState.active && !themeOpen && !scriptsOpen && !settingsOpen && pagerState.currentPage != 0) {
         scope.launch { pagerState.animateScrollToPage(0) }
     }
     BackHandler(
         enabled = customVideoView == null &&
+            !state.menuSheetOpen &&
             !state.addressEditorOpen &&
             !state.findState.active &&
             !themeOpen &&
             !scriptsOpen &&
+            !settingsOpen &&
             pagerState.currentPage == 0 &&
             !state.activeTab.isStartPage,
     ) {
@@ -273,20 +284,12 @@ private fun StriderRoot(
                     2 -> LibraryScreen(
                         state = state,
                         viewModel = viewModel,
+                        initialSection = librarySection,
                         bottomPadding = navBarInset + 88.dp,
                         onOpenUrl = { url ->
                             viewModel.navigate(url)
                             scope.launch { pagerState.animateScrollToPage(0) }
                         },
-                    )
-                    3 -> SettingsScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        bottomPadding = navBarInset + 88.dp,
-                        onOpenTheme = { themeOpen = true },
-                        onOpenScripts = { scriptsOpen = true },
-                        onExportBackup = onExportBackup,
-                        onImportBackup = onImportBackup,
                     )
                 }
             }
@@ -444,10 +447,17 @@ private fun StriderRoot(
                             label = tab.label,
                         )
                     },
-                    selectedIndex = pagerState.targetPage,
+                    selectedIndex = if (state.menuSheetOpen) 3 else pagerState.targetPage,
                     onSelect = { idx ->
                         haptics.tick()
-                        scope.launch { pagerState.animateScrollToPage(idx) }
+                        if (idx == 3) {
+                            viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                        } else {
+                            if (pagerState.currentPage == 0 && idx != 0) {
+                                viewModel.captureTabPreview()
+                            }
+                            scope.launch { pagerState.animateScrollToPage(idx) }
+                        }
                     },
                     backdrop = activeMiuixBackdrop,
                     modifier = Modifier
@@ -460,9 +470,13 @@ private fun StriderRoot(
                 val accentColor = colorScheme.primary
 
                 LiquidBottomTabs(
-                    selectedTabIndex = { pagerState.targetPage },
+                    selectedTabIndex = { if (state.menuSheetOpen) 3 else pagerState.targetPage },
                     onTabSelected = { idx ->
-                        scope.launch { pagerState.animateScrollToPage(idx) }
+                        if (idx == 3) {
+                            viewModel.setMenuSheetOpen(true)
+                        } else {
+                            scope.launch { pagerState.animateScrollToPage(idx) }
+                        }
                     },
                     backdrop = activeGlassBackdrop,
                     tabsCount = navTabs.size,
@@ -476,12 +490,19 @@ private fun StriderRoot(
                         .padding(horizontal = 22.dp, vertical = 14.dp),
                 ) {
                     navTabs.forEachIndexed { idx, tab ->
-                        val selected = pagerState.currentPage == idx
+                        val selected = if (state.menuSheetOpen) idx == 3 else pagerState.currentPage == idx
                         val tint = if (selected) accentColor else inactiveColor
                         LiquidBottomTab(
                             onClick = {
                                 haptics.tick()
-                                scope.launch { pagerState.animateScrollToPage(idx) }
+                                if (idx == 3) {
+                                    viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                                } else {
+                                    if (pagerState.currentPage == 0 && idx != 0) {
+                                        viewModel.captureTabPreview()
+                                    }
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                }
                             },
                         ) {
                             Icon(
@@ -501,6 +522,24 @@ private fun StriderRoot(
                     }
                 }
             }
+        }
+
+        // Slide-in Settings subpage (opened from Menu sheet)
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = slideInHorizontally(animationSpec = tween(260)) { it },
+            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        ) {
+            SettingsScreen(
+                state = state,
+                viewModel = viewModel,
+                bottomPadding = navBarInset + 24.dp,
+                onBack = { settingsOpen = false },
+                onOpenTheme = { themeOpen = true },
+                onOpenScripts = { scriptsOpen = true },
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
+            )
         }
 
         // Slide-in Theme subpage (exact TrueColorOS animation)
@@ -566,15 +605,35 @@ private fun StriderRoot(
                 )
             }
         }
-    }
-
-    if (state.menuSheetOpen) {
-        BrowserMenuDialog(
-            state = state,
-            viewModel = viewModel,
-            onDismiss = { viewModel.setMenuSheetOpen(false) },
-            onOpenScripts = { scriptsOpen = true },
-        )
+        // Via-style rounded bottom Menu sheet
+        AnimatedVisibility(
+            visible = state.menuSheetOpen,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(220)) { it / 2 },
+            exit = fadeOut(tween(130)) + slideOutVertically(tween(180)) { it / 2 },
+        ) {
+            BrowserMenuSheet(
+                state = state,
+                viewModel = viewModel,
+                onDismiss = { viewModel.setMenuSheetOpen(false) },
+                onOpenBookmarks = {
+                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
+                    librarySection = 0
+                    scope.launch { pagerState.animateScrollToPage(2) }
+                },
+                onOpenHistory = {
+                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
+                    librarySection = 1
+                    scope.launch { pagerState.animateScrollToPage(2) }
+                },
+                onOpenScripts = { scriptsOpen = true },
+                onOpenSettings = { settingsOpen = true },
+                onOpenTheme = { themeOpen = true },
+                onExitApp = {
+                    viewModel.onAppExit()
+                    (context as? Activity)?.finishAndRemoveTask()
+                },
+            )
+        }
     }
 
     pendingSsl?.let { ssl ->
@@ -825,6 +884,7 @@ private fun BrowserWebView(
                             }
                             viewModel.recordHistory(tab.id, title, u)
                             view?.let { viewModel.injectScriptsAndStyles(it, u) }
+                            view?.postDelayed({ viewModel.captureTabPreview(tab.id) }, 350L)
                         }
 
                         override fun doUpdateVisitedHistory(

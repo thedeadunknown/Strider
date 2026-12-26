@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
@@ -36,8 +38,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.strider.browser.BuildConfig
 import com.strider.browser.model.BrowserUiState
@@ -57,9 +62,13 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -69,6 +78,7 @@ fun SettingsScreen(
     state: BrowserUiState,
     viewModel: StriderViewModel,
     bottomPadding: Dp,
+    onBack: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenScripts: () -> Unit,
     onExportBackup: () -> Unit,
@@ -92,6 +102,24 @@ fun SettingsScreen(
                 backdrop = backdrop,
                 progressiveBlur = true,
                 title = "Settings",
+                navigationIcon = {
+                    GlassIconButton(
+                        onClick = {
+                            haptics.tap()
+                            onBack()
+                        },
+                    ) {
+                        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        Icon(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer { if (rtl) scaleX = -1f },
+                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                            contentDescription = "Back",
+                            tint = colorScheme.onBackground,
+                        )
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -101,6 +129,7 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .scrollEndHaptic()
                 .overScrollTopAppBar(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),

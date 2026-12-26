@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 fun LibraryScreen(
     state: BrowserUiState,
     viewModel: StriderViewModel,
+    initialSection: Int = 0,
     bottomPadding: Dp,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -72,7 +74,10 @@ fun LibraryScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
 
-    var section by remember { mutableIntStateOf(0) } // 0 = Bookmarks, 1 = History
+    var section by remember { mutableIntStateOf(initialSection) } // 0 = Bookmarks, 1 = History
+    LaunchedEffect(initialSection) {
+        section = initialSection
+    }
     var query by remember { mutableStateOf("") }
     var addBookmarkOpen by remember { mutableStateOf(false) }
 

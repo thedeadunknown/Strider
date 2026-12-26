@@ -3,6 +3,9 @@ package com.strider.browser.viewmodel
 import android.app.Application
 import android.app.DownloadManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Environment
 import android.webkit.CookieManager
@@ -11,9 +14,17 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 import com.strider.browser.data.AdBlocker
 import com.strider.browser.data.StriderStore
 import com.strider.browser.model.Bookmark
@@ -37,9 +48,92 @@ import java.nio.charset.StandardCharsets
 class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val store = StriderStore(app)
     private val webViews = mutableMapOf<String, WebView>()
+    private val previewDir = File(app.cacheDir, "tab_thumbs").apply { mkdirs() }
+    private val tabPreviews = mutableMapOf<String, ImageBitmap>()
+
+    var previewVersion by mutableIntStateOf(0)
+        private set
 
     var uiState by mutableStateOf(loadInitialState())
         private set
+
+    init {
+        // Prune orphaned thumbnails and preload thumbnails for restored tabs.
+        val validIds = uiState.tabs.filterNot { it.isIncognito }.map { it.id }.toSet()
+        viewModelScope.launch(Dispatchers.IO) {
+            previewDir.listFiles()?.forEach { file ->
+                if (file.extension == "jpg" && file.nameWithoutExtension !in validIds) {
+                    file.delete()
+                }
+            }
+            var loadedAny = false
+            validIds.forEach { id ->
+                val f = File(previewDir, "$id.jpg")
+                if (f.exists()) {
+                    val bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+                    if (bmp != null) {
+                        tabPreviews[id] = bmp.asImageBitmap()
+                        loadedAny = true
+                    }
+                }
+            }
+            if (loadedAny) {
+                launch(Dispatchers.Main) { previewVersion++ }
+            }
+        }
+    }
+
+    fun getTabPreview(tabId: String): ImageBitmap? = tabPreviews[tabId]
+
+    fun captureTabPreview(tabId: String = uiState.activeTabId) {
+        val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        if (tab.isStartPage) {
+            tabPreviews.remove(tabId)
+            deletePreviewFile(tabId)
+            return
+        }
+        val wv = webViews[tabId] ?: return
+        val w = wv.width
+        val h = wv.height
+        if (w <= 0 || h <= 0) return
+        runCatching {
+            val targetW = 320
+            val scale = targetW.toFloat() / w.toFloat()
+            val cropH = (h * 0.62f).toInt().coerceAtLeast(1)
+            val targetH = (cropH * scale).toInt().coerceIn(180, 420)
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            canvas.scale(scale, scale)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            tabPreviews[tabId] = bmp.asImageBitmap()
+            previewVersion++
+            if (!tab.isIncognito) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        FileOutputStream(File(previewDir, "$tabId.jpg")).use { out ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun deletePreviewFile(tabId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(previewDir, "$tabId.jpg").delete() }
+        }
+    }
+
+    private fun clearAllPreviewFiles() {
+        tabPreviews.clear()
+        previewVersion++
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { previewDir.listFiles()?.forEach { it.delete() } }
+        }
+    }
 
     private fun loadInitialState(): BrowserUiState {
         val settings = store.loadSettings()
@@ -196,6 +290,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Tabs ----
     fun newTab(url: String = "", incognito: Boolean = false, select: Boolean = true): String {
+        if (select) captureTabPreview(uiState.activeTabId)
         val targetUrl = if (url.isBlank()) uiState.settings.customHomepage else url
         val tab = TabState(url = targetUrl, title = if (incognito) "Private tab" else "New tab", isIncognito = incognito)
         uiState = uiState.copy(
@@ -210,6 +305,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTab(tabId: String) {
         if (uiState.tabs.none { it.id == tabId }) return
+        if (tabId != uiState.activeTabId) captureTabPreview(uiState.activeTabId)
         uiState = uiState.copy(
             activeTabId = tabId,
             barsHiddenByScroll = false,
@@ -220,6 +316,9 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeTab(tabId: String) {
         val target = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        tabPreviews.remove(tabId)
+        deletePreviewFile(tabId)
+        previewVersion++
         webViews.remove(tabId)?.let { wv ->
             if (target.isIncognito) {
                 wv.clearHistory()
@@ -249,6 +348,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeAllTabs() {
+        clearAllPreviewFiles()
         webViews.values.forEach { it.destroy() }
         webViews.clear()
         val fresh = TabState(url = uiState.settings.customHomepage)
@@ -652,6 +752,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         persistStats()
         if (uiState.settings.clearOnExit) {
             store.clearSavedTabs()
+            clearAllPreviewFiles()
             clearBrowsingData(includeHistory = true)
         }
     }
