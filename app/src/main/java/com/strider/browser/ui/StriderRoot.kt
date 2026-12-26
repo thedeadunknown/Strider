@@ -356,6 +356,10 @@ private fun StriderRoot(
                     haptics.tap()
                     viewModel.goBack()
                 },
+                onForward = {
+                    haptics.tap()
+                    viewModel.goForward()
+                },
                 onOpenEditor = {
                     haptics.tap()
                     viewModel.setAddressEditorOpen(true)
@@ -405,6 +409,10 @@ private fun StriderRoot(
                 onBack = {
                     haptics.tap()
                     viewModel.goBack()
+                },
+                onForward = {
+                    haptics.tap()
+                    viewModel.goForward()
                 },
                 onOpenEditor = {
                     haptics.tap()
@@ -614,6 +622,7 @@ private fun FloatingAddressPill(
     liquidGlassEnabled: Boolean,
     adBlockEnabled: Boolean,
     onBack: () -> Unit,
+    onForward: () -> Unit,
     onOpenEditor: () -> Unit,
     onReload: () -> Unit,
     onMenu: () -> Unit,
@@ -628,12 +637,26 @@ private fun FloatingAddressPill(
         height = 48.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector = Icons.Rounded.ArrowBackIosNew,
                 contentDescription = "Back",
                 tint = iconTint,
                 modifier = Modifier.size(16.dp),
+            )
+        }
+        IconButton(
+            onClick = onForward,
+            enabled = tab.canGoForward,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowBackIosNew,
+                contentDescription = "Forward",
+                tint = iconTint.copy(alpha = if (tab.canGoForward) 1f else 0.35f),
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { scaleX = -1f },
             )
         }
         Row(
@@ -675,7 +698,7 @@ private fun FloatingAddressPill(
                 )
             }
         }
-        IconButton(onClick = onReload, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onReload, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector = if (tab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                 contentDescription = if (tab.isLoading) "Stop" else "Reload",
@@ -683,7 +706,7 @@ private fun FloatingAddressPill(
                 modifier = Modifier.size(18.dp),
             )
         }
-        IconButton(onClick = onMenu, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onMenu, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "Menu",
@@ -802,6 +825,20 @@ private fun BrowserWebView(
                             }
                             viewModel.recordHistory(tab.id, title, u)
                             view?.let { viewModel.injectScriptsAndStyles(it, u) }
+                        }
+
+                        override fun doUpdateVisitedHistory(
+                            view: WebView?,
+                            url: String?,
+                            isReload: Boolean,
+                        ) {
+                            viewModel.updateTab(tab.id) {
+                                it.copy(
+                                    url = url ?: it.url,
+                                    canGoBack = view?.canGoBack() == true,
+                                    canGoForward = view?.canGoForward() == true,
+                                )
+                            }
                         }
 
                         override fun onReceivedSslError(
