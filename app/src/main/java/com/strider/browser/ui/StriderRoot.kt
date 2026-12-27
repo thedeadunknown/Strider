@@ -4,8 +4,11 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -20,9 +23,14 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -77,6 +85,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -224,14 +234,48 @@ private fun StriderRoot(
     val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
     val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
+    val menuProgress by animateFloatAsState(
+        targetValue = if (state.menuSheetOpen) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "menuProgress",
+    )
 
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(surfaceColor),
+            .background(if (isDark) Color.Black else Color(0xFFE5E5EA)),
     ) {
+        // Scaled + GPU-blurred background depth wrapper (animates smoothly on Menu open/close)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = menuProgress
+                    if (p > 0.001f) {
+                        val scale = 1f - 0.06f * p
+                        scaleX = scale
+                        scaleY = scale
+                        shape = RoundedCornerShape((24f * p).dp)
+                        clip = true
+                        if (s.blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = (18f * p).dp.toPx()
+                            if (blurPx > 0.5f) {
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    blurPx,
+                                    blurPx,
+                                    Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            }
+                        }
+                    }
+                }
+                .background(surfaceColor),
+        ) {
         // 1. Single backdrop container wrapping HorizontalPager — exact TrueColorOS KSU v3.3.2 pattern.
         Box(
             modifier = Modifier
@@ -404,11 +448,14 @@ private fun StriderRoot(
             )
         }
 
-        // Right-anchored Kyant0 liquid glass Menu popup (sits behind the bottom nav bar so the × button stays crisp)
+        // Close scaled + blurred background depth wrapper before Menu popup & floating nav bar
+        }
+
+        // Right-anchored Kyant0 liquid glass Menu popup (springs out of the bottom-right Menu circle)
         AnimatedVisibility(
             visible = state.menuSheetOpen,
-            enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 8 },
-            exit = fadeOut(tween(130)) + slideOutVertically(tween(160)) { it / 8 },
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
         ) {
             BrowserMenuSheet(
                 state = state,
@@ -417,6 +464,7 @@ private fun StriderRoot(
                 blurEnabled = s.blurEnabled,
                 blurIntensity = s.blurIntensity,
                 liquidGlassEnabled = s.liquidGlassEnabled,
+                menuProgress = menuProgress,
                 onDismiss = { viewModel.setMenuSheetOpen(false) },
                 onOpenBookmarks = {
                     if (pagerState.currentPage == 0) viewModel.captureTabPreview()

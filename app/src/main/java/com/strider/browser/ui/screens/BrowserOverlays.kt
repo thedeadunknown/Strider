@@ -63,6 +63,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -366,6 +367,7 @@ fun BrowserMenuSheet(
     blurEnabled: Boolean,
     blurIntensity: Int,
     liquidGlassEnabled: Boolean,
+    menuProgress: Float = 1f,
     onDismiss: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -545,7 +547,7 @@ fun BrowserMenuSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.30f))
+                .background(Color.Black.copy(alpha = (if (isLightTheme) 0.14f else 0.30f) * menuProgress.coerceIn(0f, 1f)))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -553,12 +555,21 @@ fun BrowserMenuSheet(
                 ),
         )
 
-        // Anchored right above the Menu circle button
+        // Anchored right above the Menu circle button with spring scale anchored at the button
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 16.dp, bottom = 88.dp)
+                .graphicsLayer {
+                    val p = menuProgress.coerceIn(0f, 1.05f)
+                    val s = 0.65f + 0.35f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = p.coerceIn(0f, 1f)
+                    translationY = (1f - p) * 28.dp.toPx()
+                    transformOrigin = TransformOrigin(0.88f, 1f)
+                }
                 .width(260.dp)
                 .then(panelModifier)
                 .clickable(
