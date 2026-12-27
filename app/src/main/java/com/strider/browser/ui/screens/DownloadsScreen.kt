@@ -264,15 +264,6 @@ fun DownloadsScreen(
                                     fontSize = 13.sp,
                                     color = colorScheme.onSurfaceVariantSummary,
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                TextButton(
-                                    text = "Add download URL",
-                                    onClick = {
-                                        haptics.tap()
-                                        addUrlDialogOpen = true
-                                    },
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                )
                             }
                         }
                     }
