@@ -2,6 +2,7 @@ package com.strider.browser.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -63,9 +64,9 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -188,6 +189,14 @@ private fun StriderRoot(
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var pendingSsl by remember { mutableStateOf<PendingSslError?>(null) }
 
+    val openDownloads = {
+        runCatching {
+            context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        }.onFailure {
+            viewModel.showNotice("No downloads app found", isError = true)
+        }
+        Unit
+    }
     val canHandleBack = customVideoView != null ||
         state.menuSheetOpen ||
         state.addressEditorOpen ||
@@ -380,9 +389,9 @@ private fun StriderRoot(
                     haptics.tap()
                     viewModel.reloadOrStop()
                 },
-                onMenu = {
+                onDownloads = {
                     haptics.tap()
-                    viewModel.setMenuSheetOpen(true)
+                    openDownloads()
                 },
             )
         }
@@ -434,9 +443,9 @@ private fun StriderRoot(
                     haptics.tap()
                     viewModel.reloadOrStop()
                 },
-                onMenu = {
+                onDownloads = {
                     haptics.tap()
-                    viewModel.setMenuSheetOpen(true)
+                    openDownloads()
                 },
             )
         }
@@ -459,15 +468,12 @@ private fun StriderRoot(
             )
         }
 
-        // Exact Miuix GlassDropdownPopup anchored cleanly above bottom nav bar (and bottom address pill if shown)
+        // Exact Miuix GlassDropdownPopup anchored just above the bottom-right Menu circle
         if (!menuAnchorBounds.isEmpty) {
             val density = LocalDensity.current
-            val popupAnchorBounds = remember(menuAnchorBounds, showAddressPillOnBrowse, s.toolbarPosition, barsVisible, density) {
+            val popupAnchorBounds = remember(menuAnchorBounds, density) {
                 val gapPx = with(density) { 10.dp.toPx() }
-                val addressClearPx = with(density) {
-                    if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 64.dp.toPx() else 0f
-                }
-                val bottomY = (menuAnchorBounds.top - gapPx - addressClearPx).coerceAtLeast(1f)
+                val bottomY = (menuAnchorBounds.top - gapPx).coerceAtLeast(1f)
                 Rect(
                     left = menuAnchorBounds.left,
                     top = (bottomY - menuAnchorBounds.height).coerceAtLeast(0f),
@@ -794,7 +800,7 @@ private fun FloatingAddressPill(
     onForward: () -> Unit,
     onOpenEditor: () -> Unit,
     onReload: () -> Unit,
-    onMenu: () -> Unit,
+    onDownloads: () -> Unit,
 ) {
     val iconTint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E)
     LiquidGlassPill(
@@ -875,10 +881,10 @@ private fun FloatingAddressPill(
                 modifier = Modifier.size(18.dp),
             )
         }
-        IconButton(onClick = onMenu, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onDownloads, modifier = Modifier.size(34.dp)) {
             Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Menu",
+                imageVector = Icons.Rounded.FileDownload,
+                contentDescription = "Downloads",
                 tint = iconTint,
                 modifier = Modifier.size(18.dp),
             )

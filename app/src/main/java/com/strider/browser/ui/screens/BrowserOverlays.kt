@@ -514,6 +514,9 @@ fun BoxScope.BrowserMenuSheet(
         cornerRadius = 28.dp,
         contentPadding = PaddingValues(top = 6.dp, bottom = 8.dp),
     ) {
+        // Single non-scrolling Column so PopupColumnMeasurePolicy.probeHeight measures ALL rows
+        // (Miuix caps direct child probing at 8 items otherwise).
+        Column(modifier = Modifier.fillMaxWidth()) {
         // Top 4-icon action bar: Forward | Bookmark | Downloads | Reload
         Row(
             modifier = Modifier
@@ -620,5 +623,6 @@ fun BoxScope.BrowserMenuSheet(
                     )
                 }
             }
+        }
     }
 }
