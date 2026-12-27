@@ -72,6 +72,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FileDownload
@@ -804,7 +805,11 @@ private fun StriderRoot(
                         if (!renderConfirmMode) {
                             haptics.tap()
                             viewModel.dismissDownloadPopup()
-                            downloadsOpen = true
+                            if (renderPopupItem.status == DownloadStatus.COMPLETED) {
+                                viewModel.openDownload(renderPopupItem)
+                            } else {
+                                downloadsOpen = true
+                            }
                         }
                     },
                 )
@@ -1186,6 +1191,8 @@ private fun DownloadStartedPopup(
 ) {
     val fgTint = if (isDark) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
     val subTint = if (isDark) Color(0xFFAEAEB2) else Color(0xFF636366)
+    val successGreen = Color(0xFF22C55E)
+    val isCompleted = !isConfirmMode && item.status == DownloadStatus.COMPLETED
     val knownProgress = if (item.totalBytes > 0L) {
         (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -1197,7 +1204,11 @@ private fun DownloadStartedPopup(
     }
     val statusLine = when {
         isConfirmMode -> hostLabel.ifBlank { item.mimeType }
-        item.status == DownloadStatus.COMPLETED -> "Downloaded · ${StriderDownloader.formatBytes(item.downloadedBytes)}"
+        item.status == DownloadStatus.COMPLETED -> "Download complete · ${
+            StriderDownloader.formatBytes(
+                if (item.totalBytes > 0L) item.totalBytes else item.downloadedBytes,
+            )
+        }"
         item.status == DownloadStatus.FAILED -> item.errorMessage.ifBlank { "Download failed" }
         item.status == DownloadStatus.CANCELLED -> "Cancelled"
         else -> buildString {
@@ -1258,11 +1269,28 @@ private fun DownloadStartedPopup(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DownloadIconWithProgress(
-                        isDownloading = !isConfirmMode && (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED),
-                        progress = knownProgress,
-                        iconTint = fgTint,
-                    )
+                    if (isCompleted) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(successGreen.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Download complete",
+                                tint = successGreen,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        DownloadIconWithProgress(
+                            isDownloading = !isConfirmMode && (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED),
+                            progress = knownProgress,
+                            iconTint = fgTint,
+                        )
+                    }
                     if (morphProgress > 0.22f) {
                         Spacer(Modifier.width(10.dp))
                         Column(
@@ -1287,30 +1315,49 @@ private fun DownloadStartedPopup(
                             )
                         }
                         if (!isConfirmMode) {
-                            if (pct != null && item.status != DownloadStatus.COMPLETED) {
-                                Text(
-                                    text = "$pct%",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.primary,
+                            if (isCompleted) {
+                                Box(
                                     modifier = Modifier
                                         .graphicsLayer { alpha = contentReveal }
-                                        .padding(start = 6.dp, end = 2.dp),
-                                )
-                            }
-                            if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED) {
-                                IconButton(
-                                    onClick = onCancelDownload,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .graphicsLayer { alpha = contentReveal },
+                                        .padding(start = 8.dp)
+                                        .clip(CircleShape)
+                                        .background(successGreen)
+                                        .clickable(enabled = morphProgress > 0.4f, onClick = onClick)
+                                        .padding(horizontal = 13.dp, vertical = 6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Cancel download",
-                                        tint = subTint,
-                                        modifier = Modifier.size(16.dp),
+                                    Text(
+                                        text = "Open",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
                                     )
+                                }
+                            } else {
+                                if (pct != null) {
+                                    Text(
+                                        text = "$pct%",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.primary,
+                                        modifier = Modifier
+                                            .graphicsLayer { alpha = contentReveal }
+                                            .padding(start = 6.dp, end = 2.dp),
+                                    )
+                                }
+                                if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED) {
+                                    IconButton(
+                                        onClick = onCancelDownload,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .graphicsLayer { alpha = contentReveal },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Cancel download",
+                                            tint = subTint,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

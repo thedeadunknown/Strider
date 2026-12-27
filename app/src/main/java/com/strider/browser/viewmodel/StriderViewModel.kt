@@ -872,6 +872,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 downloadJobs.remove(item.id)
                 updateDownloadItem(item.id, persist = true) { result }
                 if (result.status == DownloadStatus.COMPLETED) {
+                    activeDownloadPopup = result.id to System.currentTimeMillis()
                     showNotice("Downloaded ${result.fileName}")
                 } else if (result.status == DownloadStatus.FAILED) {
                     showNotice("Download failed: ${result.errorMessage}", isError = true)
