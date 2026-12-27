@@ -123,6 +123,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -230,14 +231,28 @@ private fun StriderRoot(
     val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
     val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
-    val menuProgress by animateFloatAsState(
-        targetValue = if (state.menuSheetOpen) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "menuProgress",
+    val menuOpen = state.menuSheetOpen
+    val menuBounds by animateFloatAsState(
+        targetValue = if (menuOpen) 1f else 0f,
+        animationSpec = GlassMotion.arcBounds(menuOpen),
+        label = "menuArcBounds",
     )
+    val menuPosition by animateFloatAsState(
+        targetValue = if (menuOpen) 1f else 0f,
+        animationSpec = GlassMotion.arcPosition(menuOpen),
+        label = "menuArcPosition",
+    )
+    val menuFade by animateFloatAsState(
+        targetValue = if (menuOpen) 1f else 0f,
+        animationSpec = GlassMotion.arcFade(menuOpen),
+        label = "menuArcFade",
+    )
+    val menuExitBlur by animateFloatAsState(
+        targetValue = if (menuOpen) 0f else 1f,
+        animationSpec = GlassMotion.arcBlur(menuOpen),
+        label = "menuArcBlur",
+    )
+    val menuProgress = menuBounds
 
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -437,15 +452,18 @@ private fun StriderRoot(
         // Close scaled background depth wrapper before Menu popup & floating nav bar
         }
 
-        // Right-anchored frosted-blur Menu popup (stays mounted until close spring settles)
-        if (state.menuSheetOpen || menuProgress > 0.01f) {
+        // Right-anchored frosted-blur Menu popup using Miuix GlassDropdownPopup arc motion
+        if (menuOpen || menuBounds > 0.005f || menuFade > 0.005f) {
             BrowserMenuSheet(
                 state = state,
                 viewModel = viewModel,
                 backdrop = activeGlassBackdrop,
                 blurEnabled = s.blurEnabled,
                 blurIntensity = s.blurIntensity,
-                menuProgress = menuProgress,
+                menuBounds = menuBounds,
+                menuPosition = menuPosition,
+                menuFade = menuFade,
+                menuExitBlur = menuExitBlur,
                 onDismiss = { viewModel.setMenuSheetOpen(false) },
                 onOpenBookmarks = {
                     if (pagerState.currentPage == 0) viewModel.captureTabPreview()

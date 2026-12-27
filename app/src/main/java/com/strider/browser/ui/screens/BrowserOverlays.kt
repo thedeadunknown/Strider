@@ -5,6 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,9 +66,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -90,7 +94,9 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -356,7 +362,8 @@ private data class MenuRowItem(
 
 /**
  * Right-anchored frosted-blur popup menu anchored above the bottom-right Menu button.
- * Uses clean blur (no liquid lens refraction) for fast, crisp opening and closing.
+ * Uses clean blur (no liquid lens refraction) and Miuix GlassMotion arc open/close animation
+ * matching Settings GlassDropdownPreference.
  */
 @Composable
 fun BrowserMenuSheet(
@@ -365,7 +372,10 @@ fun BrowserMenuSheet(
     backdrop: Backdrop?,
     blurEnabled: Boolean,
     blurIntensity: Int,
-    menuProgress: Float = 1f,
+    menuBounds: Float = 1f,
+    menuPosition: Float = 1f,
+    menuFade: Float = 1f,
+    menuExitBlur: Float = 0f,
     onDismiss: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -536,7 +546,7 @@ fun BrowserMenuSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (isLightTheme) 0.22f else 0.40f) * menuProgress.coerceIn(0f, 1f)))
+                .background(Color.Black.copy(alpha = (if (isLightTheme) 0.22f else 0.40f) * menuBounds.coerceIn(0f, 1f)))
                 .clickable(
                     enabled = state.menuSheetOpen,
                     interactionSource = remember { MutableInteractionSource() },
@@ -545,30 +555,64 @@ fun BrowserMenuSheet(
                 ),
         )
 
-        // Anchored right above the Menu circle button with crisp corner pop-out animation
-        Column(
+        // Anchored right above the Menu circle button; morphs like Miuix GlassDropdownPopup
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 16.dp, bottom = 88.dp)
                 .graphicsLayer {
-                    val p = menuProgress.coerceIn(0f, 1.03f)
-                    val s = 0.65f + 0.35f * p
-                    scaleX = s
-                    scaleY = s
-                    alpha = p.coerceIn(0f, 1f)
-                    translationY = (1f - p) * 10.dp.toPx()
-                    transformOrigin = TransformOrigin(0.92f, 1f)
+                    val pos = menuPosition
+                    translationY = (1f - pos) * 44.dp.toPx()
+                    translationX = (1f - pos) * 6.dp.toPx()
+                    alpha = menuFade.coerceIn(0f, 1f)
                 }
-                .width(260.dp)
                 .then(panelModifier)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .padding(top = 6.dp, bottom = 10.dp),
+                .clip(RoundedCornerShape(28.dp))
+                .layout { measurable, constraints ->
+                    val fullWidthPx = 260.dp.roundToPx()
+                    val childConstraints = constraints.copy(
+                        minWidth = fullWidthPx,
+                        maxWidth = fullWidthPx,
+                    )
+                    val placeable = measurable.measure(childConstraints)
+                    val fullW = placeable.width.toFloat()
+                    val fullH = placeable.height.toFloat()
+                    val p = menuBounds.coerceAtLeast(0f)
+                    val startW = fullW * GlassMotion.ARC_START_WIDTH
+                    val startH = startW * GlassMotion.ARC_START_RATIO
+                    val curW = (startW + (fullW - startW) * p).roundToInt().coerceAtLeast(1)
+                    val curH = (startH + (fullH - startH) * p).roundToInt().coerceAtLeast(1)
+                    layout(curW, curH) {
+                        placeable.placeRelative(
+                            x = curW - placeable.width,
+                            y = curH - placeable.height,
+                        )
+                    }
+                },
         ) {
+            Column(
+                modifier = Modifier
+                    .width(260.dp)
+                    .graphicsLayer {
+                        if (menuExitBlur > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = (GlassMotion.ARC_EXIT_BLUR_DP * menuExitBlur.coerceIn(0f, 1f)).dp.toPx()
+                            if (blurPx > 0.5f) {
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    blurPx,
+                                    blurPx,
+                                    Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            }
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(top = 6.dp, bottom = 10.dp),
+            ) {
             // Top 4-icon action bar: Forward | Bookmark | Downloads | Reload
             Row(
                 modifier = Modifier
@@ -681,6 +725,7 @@ fun BrowserMenuSheet(
                     }
                 }
             }
+        }
         }
     }
 }
