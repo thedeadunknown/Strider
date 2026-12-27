@@ -19,10 +19,13 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -52,11 +55,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -95,6 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
@@ -149,6 +155,7 @@ import com.strider.browser.ui.screens.ThemeScreen
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.ui.theme.StriderMiuixTheme
 import com.strider.browser.viewmodel.StriderViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -188,6 +195,26 @@ private data class PendingSslError(
     val handler: SslErrorHandler,
 )
 
+private enum class BackTarget {
+    CUSTOM_VIDEO,
+    PENDING_DOWNLOAD,
+    MENU,
+    ADDRESS_EDITOR,
+    FIND,
+    THEME,
+    SCRIPTS,
+    SETTINGS,
+    DOWNLOADS,
+    LIBRARY,
+    TABS,
+    WEB,
+    NONE,
+}
+
+private val OxygenEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val BackParallaxRatio = 0.24f
+private const val MaxPredictiveDragFraction = 0.92f
+
 @Composable
 private fun StriderRoot(
     viewModel: StriderViewModel,
@@ -221,38 +248,149 @@ private fun StriderRoot(
     val openDownloads = {
         downloadsOpen = true
     }
-    val canHandleBack = customVideoView != null ||
-        viewModel.pendingDownload != null ||
-        state.menuSheetOpen ||
-        state.addressEditorOpen ||
-        state.findState.active ||
-        themeOpen ||
-        scriptsOpen ||
-        settingsOpen ||
-        downloadsOpen ||
-        libraryOpen ||
-        pagerState.currentPage != 0 ||
-        !state.activeTab.isStartPage ||
-        (viewModel.activeWebView()?.canGoBack() == true)
 
-    BackHandler(enabled = canHandleBack) {
-        when {
-            customVideoView != null -> {
-                customVideoCallback?.onCustomViewHidden()
-                customVideoView = null
-                customVideoCallback = null
+    // Per-screen slide animatables (0f = offscreen right / closed, 1f = fully open on screen)
+    val libraryAnim = remember { Animatable(0f) }
+    val downloadsAnim = remember { Animatable(0f) }
+    val settingsAnim = remember { Animatable(0f) }
+    val themeAnim = remember { Animatable(0f) }
+    val scriptsAnim = remember { Animatable(0f) }
+    // WebView back-slide progress (0f = resting, 1f = slid off right)
+    val webBackProgress = remember { Animatable(0f) }
+    var webBackAnimating by remember { mutableStateOf(false) }
+
+    LaunchedEffect(libraryOpen) {
+        val target = if (libraryOpen) 1f else 0f
+        if (libraryAnim.value != target) {
+            val remaining = kotlin.math.abs(target - libraryAnim.value).coerceIn(0.2f, 1f)
+            val baseMs = if (libraryOpen) 320 else 280
+            libraryAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        }
+    }
+    LaunchedEffect(downloadsOpen) {
+        val target = if (downloadsOpen) 1f else 0f
+        if (downloadsAnim.value != target) {
+            val remaining = kotlin.math.abs(target - downloadsAnim.value).coerceIn(0.2f, 1f)
+            val baseMs = if (downloadsOpen) 320 else 280
+            downloadsAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        }
+    }
+    LaunchedEffect(settingsOpen) {
+        val target = if (settingsOpen) 1f else 0f
+        if (settingsAnim.value != target) {
+            val remaining = kotlin.math.abs(target - settingsAnim.value).coerceIn(0.2f, 1f)
+            val baseMs = if (settingsOpen) 320 else 280
+            settingsAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        }
+    }
+    LaunchedEffect(themeOpen) {
+        val target = if (themeOpen) 1f else 0f
+        if (themeAnim.value != target) {
+            val remaining = kotlin.math.abs(target - themeAnim.value).coerceIn(0.2f, 1f)
+            val baseMs = if (themeOpen) 320 else 280
+            themeAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        }
+    }
+    LaunchedEffect(scriptsOpen) {
+        val target = if (scriptsOpen) 1f else 0f
+        if (scriptsAnim.value != target) {
+            val remaining = kotlin.math.abs(target - scriptsAnim.value).coerceIn(0.2f, 1f)
+            val baseMs = if (scriptsOpen) 320 else 280
+            scriptsAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        }
+    }
+
+    val triggerWebBack: () -> Unit = {
+        if (!webBackAnimating) {
+            scope.launch {
+                webBackAnimating = true
+                try {
+                    val remaining = (1f - webBackProgress.value).coerceIn(0.2f, 1f)
+                    webBackProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween((260 * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut),
+                    )
+                    viewModel.goBack()
+                    webBackProgress.snapTo(0f)
+                } finally {
+                    webBackAnimating = false
+                }
             }
-            viewModel.pendingDownload != null -> viewModel.cancelPendingDownload()
-            state.menuSheetOpen -> viewModel.setMenuSheetOpen(false)
-            state.addressEditorOpen -> viewModel.setAddressEditorOpen(false)
-            state.findState.active -> viewModel.closeFind()
-            themeOpen -> themeOpen = false
-            scriptsOpen -> scriptsOpen = false
-            settingsOpen -> settingsOpen = false
-            downloadsOpen -> downloadsOpen = false
-            libraryOpen -> libraryOpen = false
-            pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
-            else -> viewModel.goBack()
+        }
+    }
+
+    fun resolveBackTarget(): BackTarget = when {
+        customVideoView != null -> BackTarget.CUSTOM_VIDEO
+        viewModel.pendingDownload != null -> BackTarget.PENDING_DOWNLOAD
+        state.menuSheetOpen -> BackTarget.MENU
+        state.addressEditorOpen -> BackTarget.ADDRESS_EDITOR
+        state.findState.active -> BackTarget.FIND
+        themeOpen -> BackTarget.THEME
+        scriptsOpen -> BackTarget.SCRIPTS
+        settingsOpen -> BackTarget.SETTINGS
+        downloadsOpen -> BackTarget.DOWNLOADS
+        libraryOpen -> BackTarget.LIBRARY
+        pagerState.currentPage != 0 -> BackTarget.TABS
+        !state.activeTab.isStartPage || (viewModel.activeWebView()?.canGoBack() == true) -> BackTarget.WEB
+        else -> BackTarget.NONE
+    }
+
+    val canHandleBack = resolveBackTarget() != BackTarget.NONE
+
+    PredictiveBackHandler(enabled = canHandleBack) { progressFlow ->
+        val target = resolveBackTarget()
+        val livePredictive = s.predictiveGestures
+        val pageAnim = when (target) {
+            BackTarget.THEME -> themeAnim
+            BackTarget.SCRIPTS -> scriptsAnim
+            BackTarget.SETTINGS -> settingsAnim
+            BackTarget.DOWNLOADS -> downloadsAnim
+            BackTarget.LIBRARY -> libraryAnim
+            else -> null
+        }
+        try {
+            progressFlow.collect { event: BackEventCompat ->
+                if (!livePredictive) return@collect
+                val drag = (event.progress.coerceIn(0f, 1f) * MaxPredictiveDragFraction)
+                if (pageAnim != null) {
+                    pageAnim.snapTo(1f - drag)
+                } else if (target == BackTarget.WEB && !webBackAnimating) {
+                    webBackProgress.snapTo(drag)
+                }
+            }
+            // Gesture committed: complete exit smoothly (from dragged position if predictive, or full slide if off).
+            when (target) {
+                BackTarget.CUSTOM_VIDEO -> {
+                    customVideoCallback?.onCustomViewHidden()
+                    customVideoView = null
+                    customVideoCallback = null
+                }
+                BackTarget.PENDING_DOWNLOAD -> viewModel.cancelPendingDownload()
+                BackTarget.MENU -> viewModel.setMenuSheetOpen(false)
+                BackTarget.ADDRESS_EDITOR -> viewModel.setAddressEditorOpen(false)
+                BackTarget.FIND -> viewModel.closeFind()
+                BackTarget.THEME -> themeOpen = false
+                BackTarget.SCRIPTS -> scriptsOpen = false
+                BackTarget.SETTINGS -> settingsOpen = false
+                BackTarget.DOWNLOADS -> downloadsOpen = false
+                BackTarget.LIBRARY -> libraryOpen = false
+                BackTarget.TABS -> scope.launch { pagerState.animateScrollToPage(0) }
+                BackTarget.WEB -> triggerWebBack()
+                BackTarget.NONE -> Unit
+            }
+        } catch (_: CancellationException) {
+            // Gesture cancelled: smoothly spring back into place.
+            if (livePredictive) {
+                if (pageAnim != null) {
+                    scope.launch {
+                        pageAnim.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+                    }
+                } else if (target == BackTarget.WEB && !webBackAnimating) {
+                    scope.launch {
+                        webBackProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                    }
+                }
+            }
         }
     }
 
@@ -349,6 +487,22 @@ private fun StriderRoot(
             .fillMaxSize()
             .background(outerBackdropBg),
     ) {
+    val rootCover = maxOf(
+        libraryAnim.value,
+        downloadsAnim.value,
+        settingsAnim.value,
+        themeAnim.value,
+        scriptsAnim.value,
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (rootCover > 0.001f) {
+                    translationX = -size.width * BackParallaxRatio * rootCover
+                }
+            },
+    ) {
         // Live backdrop wrapper capturing the scaled background + dim scrim for the floating nav bar
         Box(
             modifier = Modifier
@@ -393,6 +547,47 @@ private fun StriderRoot(
                                 topPadding = 0.dp,
                                 bottomPadding = bottomChromePad,
                             )
+                        } else if (webBackProgress.value > 0.001f) {
+                            val wp = webBackProgress.value
+                            if (viewModel.activeWebView()?.canGoBack() == true) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(surfaceColor),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = null,
+                                        tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.35f * wp),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .graphicsLayer {
+                                                translationX = -size.width * 0.4f * (1f - wp)
+                                            },
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            translationX = -size.width * BackParallaxRatio * (1f - wp)
+                                        },
+                                ) {
+                                    StartPageScreen(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        topPadding = 0.dp,
+                                        bottomPadding = bottomChromePad,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.24f * (1f - wp))),
+                                    )
+                                }
+                            }
                         } else {
                             Spacer(modifier = Modifier.fillMaxSize())
                         }
@@ -411,40 +606,54 @@ private fun StriderRoot(
         // so Kyant0 Liquid Glass samples a finished GPU texture at 60–120fps with 0ms lag.
         if (showAddressPillOnBrowse) {
             val activeTab = state.activeTab
+            val wp = webBackProgress.value
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = statusInset)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
-                    .kyantLayerBackdrop(webBackdrop),
+                    .graphicsLayer {
+                        if (wp > 0.001f) {
+                            translationX = size.width * wp
+                        }
+                    },
             ) {
-                key(activeTab.id) {
-                    BrowserWebView(
-                        tab = activeTab,
-                        viewModel = viewModel,
-                        onRequestFileChooser = onRequestFileChooser,
-                        onShowCustomView = { view, cb ->
-                            customVideoView = view
-                            customVideoCallback = cb
-                        },
-                        onHideCustomView = {
-                            customVideoView = null
-                            customVideoCallback = null
-                        },
-                        onSslError = { host, handler ->
-                            pendingSsl = PendingSslError(host, handler)
-                        },
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = statusInset)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
+                        .kyantLayerBackdrop(webBackdrop),
+                ) {
+                    key(activeTab.id) {
+                        BrowserWebView(
+                            tab = activeTab,
+                            viewModel = viewModel,
+                            onRequestFileChooser = onRequestFileChooser,
+                            onShowCustomView = { view, cb ->
+                                customVideoView = view
+                                customVideoCallback = cb
+                            },
+                            onHideCustomView = {
+                                customVideoView = null
+                                customVideoCallback = null
+                            },
+                            onSslError = { host, handler ->
+                                pendingSsl = PendingSslError(host, handler)
+                            },
+                        )
+                    }
+                    if (activeTab.isLoading && activeTab.progress in 1..99) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(activeTab.progress / 100f)
+                                .height(2.5.dp)
+                                .align(Alignment.TopStart)
+                                .background(colorScheme.primary),
+                        )
+                    }
                 }
-                if (activeTab.isLoading && activeTab.progress in 1..99) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(activeTab.progress / 100f)
-                            .height(2.5.dp)
-                            .align(Alignment.TopStart)
-                            .background(colorScheme.primary),
-                    )
+                if (wp > 0.001f) {
+                    SlidingLeftEdgeShadow(isDark = isDark)
                 }
             }
         }
@@ -474,7 +683,7 @@ private fun StriderRoot(
                 },
                 onBack = {
                     haptics.tap()
-                    viewModel.goBack()
+                    triggerWebBack()
                 },
                 onForward = {
                     haptics.tap()
@@ -533,7 +742,7 @@ private fun StriderRoot(
                 },
                 onBack = {
                     haptics.tap()
-                    viewModel.goBack()
+                    triggerWebBack()
                 },
                 onForward = {
                     haptics.tap()
@@ -647,7 +856,7 @@ private fun StriderRoot(
                     onClick = {
                         haptics.tap()
                         if (showAddressPillOnBrowse) {
-                            viewModel.goBack()
+                            triggerWebBack()
                         } else {
                             viewModel.setAddressEditorOpen(true)
                         }
@@ -726,12 +935,21 @@ private fun StriderRoot(
                 }
             }
         }
+        // Subtle dim scrim over the browser root while a subpage slides over it
+        if (rootCover > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f * rootCover)),
+            )
+        }
+    }
 
         // Slide-in Library subpage (opened from Menu -> Bookmarks / History)
-        AnimatedVisibility(
-            visible = libraryOpen,
-            enter = slideInHorizontally(animationSpec = tween(260)) { it },
-            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        PredictiveSlidePage(
+            visible = libraryOpen || libraryAnim.value > 0.001f,
+            openProgress = { libraryAnim.value },
+            isDark = isDark,
         ) {
             LibraryScreen(
                 state = state,
@@ -817,10 +1035,10 @@ private fun StriderRoot(
         }
 
         // Slide-in Downloads subpage (built-in downloader)
-        AnimatedVisibility(
-            visible = downloadsOpen,
-            enter = slideInHorizontally(animationSpec = tween(260)) { it },
-            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        PredictiveSlidePage(
+            visible = downloadsOpen || downloadsAnim.value > 0.001f,
+            openProgress = { downloadsAnim.value },
+            isDark = isDark,
         ) {
             DownloadsScreen(
                 state = state,
@@ -831,10 +1049,12 @@ private fun StriderRoot(
         }
 
         // Slide-in Settings subpage (opened from Menu sheet)
-        AnimatedVisibility(
-            visible = settingsOpen,
-            enter = slideInHorizontally(animationSpec = tween(260)) { it },
-            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        val settingsCover = maxOf(themeAnim.value, scriptsAnim.value)
+        PredictiveSlidePage(
+            visible = settingsOpen || settingsAnim.value > 0.001f,
+            openProgress = { settingsAnim.value },
+            coveredProgress = { if (settingsOpen) settingsCover else 0f },
+            isDark = isDark,
         ) {
             SettingsScreen(
                 state = state,
@@ -849,10 +1069,10 @@ private fun StriderRoot(
         }
 
         // Slide-in Theme subpage (exact TrueColorOS animation)
-        AnimatedVisibility(
-            visible = themeOpen,
-            enter = slideInHorizontally(animationSpec = tween(260)) { it },
-            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        PredictiveSlidePage(
+            visible = themeOpen || themeAnim.value > 0.001f,
+            openProgress = { themeAnim.value },
+            isDark = isDark,
         ) {
             ThemeScreen(
                 settings = s,
@@ -862,10 +1082,10 @@ private fun StriderRoot(
         }
 
         // Slide-in Scripts & CSS subpage
-        AnimatedVisibility(
-            visible = scriptsOpen,
-            enter = slideInHorizontally(animationSpec = tween(260)) { it },
-            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        PredictiveSlidePage(
+            visible = scriptsOpen || scriptsAnim.value > 0.001f,
+            openProgress = { scriptsAnim.value },
+            isDark = isDark,
         ) {
             ScriptsScreen(
                 scripts = state.scripts,
@@ -1697,4 +1917,68 @@ private fun BrowserWebView(
             }
         },
     )
+}
+
+@Composable
+private fun PredictiveSlidePage(
+    visible: Boolean,
+    openProgress: () -> Float,
+    coveredProgress: () -> Float = { 0f },
+    isDark: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!visible) return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val open = openProgress().coerceIn(0f, 1f)
+                val cover = coveredProgress().coerceIn(0f, 1f)
+                translationX = size.width * (1f - open) - size.width * BackParallaxRatio * cover
+            },
+    ) {
+        content()
+        val cover = coveredProgress().coerceIn(0f, 1f)
+        if (cover > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f * cover)),
+            )
+        }
+        val open = openProgress().coerceIn(0f, 1f)
+        if (open in 0.001f..0.999f) {
+            SlidingLeftEdgeShadow(isDark = isDark)
+        }
+    }
+}
+
+@Composable
+private fun SlidingLeftEdgeShadow(isDark: Boolean) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (-16).dp)
+                .width(16.dp)
+                .fillMaxHeight()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = if (isDark) 0.42f else 0.20f),
+                        ),
+                    ),
+                ),
+        )
+        if (isDark) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(0.75.dp)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.08f)),
+            )
+        }
+    }
 }

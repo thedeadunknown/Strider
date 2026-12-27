@@ -189,6 +189,7 @@ class StriderStore(context: Context) {
         put("customSearchUrl", s.customSearchUrl)
         put("customHomepage", s.customHomepage)
         put("restoreTabsOnRestart", s.restoreTabsOnRestart)
+        put("predictiveGestures", s.predictiveGestures)
         put("userAgentPreset", s.userAgentPreset.name)
         put("customUserAgent", s.customUserAgent)
         put("adBlockEnabled", s.adBlockEnabled)
@@ -221,6 +222,7 @@ class StriderStore(context: Context) {
         customSearchUrl = o.optString("customSearchUrl", "https://duckduckgo.com/?q=%s"),
         customHomepage = o.optString("customHomepage", ""),
         restoreTabsOnRestart = o.optBoolean("restoreTabsOnRestart", true),
+        predictiveGestures = o.optBoolean("predictiveGestures", true),
         userAgentPreset = o.optString("userAgentPreset").toEnum(UserAgentPreset.DEFAULT),
         customUserAgent = o.optString("customUserAgent", ""),
         adBlockEnabled = o.optBoolean("adBlockEnabled", true),

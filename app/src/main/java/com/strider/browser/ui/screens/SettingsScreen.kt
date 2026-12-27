@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
@@ -249,6 +250,23 @@ fun SettingsScreen(
                         onCheckedChange = {
                             haptics.tick()
                             viewModel.setRestoreTabsOnRestart(it)
+                        },
+                    )
+                    SwitchPreference(
+                        title = "Predictive gestures",
+                        summary = "Follow your finger while swiping back; off plays a slide animation.",
+                        startAction = {
+                            Icon(
+                                imageVector = Icons.Rounded.Gesture,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        checked = s.predictiveGestures,
+                        onCheckedChange = {
+                            haptics.tick()
+                            viewModel.setPredictiveGestures(it)
                         },
                     )
                 }

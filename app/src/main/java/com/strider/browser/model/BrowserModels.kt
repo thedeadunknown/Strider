@@ -155,6 +155,7 @@ data class BrowserSettings(
     val customSearchUrl: String = "https://duckduckgo.com/?q=%s",
     val customHomepage: String = "",
     val restoreTabsOnRestart: Boolean = true,
+    val predictiveGestures: Boolean = true,
     val userAgentPreset: UserAgentPreset = UserAgentPreset.DEFAULT,
     val customUserAgent: String = "",
     // Privacy & web controls

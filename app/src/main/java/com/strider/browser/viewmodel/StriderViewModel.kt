@@ -225,6 +225,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             store.clearSavedTabs()
         }
     }
+    fun setPredictiveGestures(enabled: Boolean) = updateSettings { it.copy(predictiveGestures = enabled) }
     fun setUserAgentPreset(preset: UserAgentPreset) {
         updateSettings { it.copy(userAgentPreset = preset) }
         applyWebViewSettingsToAll()
