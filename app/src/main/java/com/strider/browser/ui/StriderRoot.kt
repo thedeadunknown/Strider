@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -19,8 +21,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import androidx.activity.BackEventCompat
-import androidx.activity.compose.PredictiveBackHandler
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
@@ -88,12 +92,14 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -155,7 +161,7 @@ import com.strider.browser.ui.screens.ThemeScreen
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.ui.theme.StriderMiuixTheme
 import com.strider.browser.viewmodel.StriderViewModel
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -337,60 +343,117 @@ private fun StriderRoot(
 
     val canHandleBack = resolveBackTarget() != BackTarget.NONE
 
-    PredictiveBackHandler(enabled = canHandleBack) { progressFlow ->
-        val target = resolveBackTarget()
-        val livePredictive = s.predictiveGestures
-        val pageAnim = when (target) {
-            BackTarget.THEME -> themeAnim
-            BackTarget.SCRIPTS -> scriptsAnim
-            BackTarget.SETTINGS -> settingsAnim
-            BackTarget.DOWNLOADS -> downloadsAnim
-            BackTarget.LIBRARY -> libraryAnim
-            else -> null
+    fun performBack(target: BackTarget) {
+        when (target) {
+            BackTarget.CUSTOM_VIDEO -> {
+                customVideoCallback?.onCustomViewHidden()
+                customVideoView = null
+                customVideoCallback = null
+            }
+            BackTarget.PENDING_DOWNLOAD -> viewModel.cancelPendingDownload()
+            BackTarget.MENU -> viewModel.setMenuSheetOpen(false)
+            BackTarget.ADDRESS_EDITOR -> viewModel.setAddressEditorOpen(false)
+            BackTarget.FIND -> viewModel.closeFind()
+            BackTarget.THEME -> themeOpen = false
+            BackTarget.SCRIPTS -> scriptsOpen = false
+            BackTarget.SETTINGS -> settingsOpen = false
+            BackTarget.DOWNLOADS -> downloadsOpen = false
+            BackTarget.LIBRARY -> libraryOpen = false
+            BackTarget.TABS -> scope.launch { pagerState.animateScrollToPage(0) }
+            BackTarget.WEB -> triggerWebBack()
+            BackTarget.NONE -> Unit
         }
-        try {
-            progressFlow.collect { event: BackEventCompat ->
-                if (!livePredictive) return@collect
-                val drag = (event.progress.coerceIn(0f, 1f) * MaxPredictiveDragFraction)
-                if (pageAnim != null) {
-                    pageAnim.snapTo(1f - drag)
-                } else if (target == BackTarget.WEB && !webBackAnimating) {
-                    webBackProgress.snapTo(drag)
-                }
+    }
+
+    fun pageAnimFor(target: BackTarget) = when (target) {
+        BackTarget.THEME -> themeAnim
+        BackTarget.SCRIPTS -> scriptsAnim
+        BackTarget.SETTINGS -> settingsAnim
+        BackTarget.DOWNLOADS -> downloadsAnim
+        BackTarget.LIBRARY -> libraryAnim
+        else -> null
+    }
+
+    val currentResolveTarget by rememberUpdatedState(::resolveBackTarget)
+    val currentPerformBack by rememberUpdatedState(::performBack)
+    val currentPredictiveEnabled by rememberUpdatedState(s.predictiveGestures)
+    val screenWidthPx = context.resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
+
+    // Use platform OnBackAnimationCallback directly on API 34+ (PRIORITY_OVERLAY) so nothing
+    // in navigationevent/Miuix can intercept or delay live onBackProgressed frames.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val activity = context as? Activity
+        DisposableEffect(activity, canHandleBack) {
+            if (activity == null || !canHandleBack) {
+                return@DisposableEffect onDispose { }
             }
-            // Gesture committed: complete exit smoothly (from dragged position if predictive, or full slide if off).
-            when (target) {
-                BackTarget.CUSTOM_VIDEO -> {
-                    customVideoCallback?.onCustomViewHidden()
-                    customVideoView = null
-                    customVideoCallback = null
+            val dispatcher = activity.onBackInvokedDispatcher
+            val callback = object : OnBackAnimationCallback {
+                private var activeTarget: BackTarget = BackTarget.NONE
+                private var livePredictive: Boolean = false
+                private var startTouchX: Float = Float.NaN
+
+                override fun onBackStarted(backEvent: BackEvent) {
+                    activeTarget = currentResolveTarget()
+                    livePredictive = currentPredictiveEnabled
+                    startTouchX = backEvent.touchX
+                    Log.d("StriderBack", "started target=$activeTarget live=$livePredictive touchX=$startTouchX")
                 }
-                BackTarget.PENDING_DOWNLOAD -> viewModel.cancelPendingDownload()
-                BackTarget.MENU -> viewModel.setMenuSheetOpen(false)
-                BackTarget.ADDRESS_EDITOR -> viewModel.setAddressEditorOpen(false)
-                BackTarget.FIND -> viewModel.closeFind()
-                BackTarget.THEME -> themeOpen = false
-                BackTarget.SCRIPTS -> scriptsOpen = false
-                BackTarget.SETTINGS -> settingsOpen = false
-                BackTarget.DOWNLOADS -> downloadsOpen = false
-                BackTarget.LIBRARY -> libraryOpen = false
-                BackTarget.TABS -> scope.launch { pagerState.animateScrollToPage(0) }
-                BackTarget.WEB -> triggerWebBack()
-                BackTarget.NONE -> Unit
-            }
-        } catch (_: CancellationException) {
-            // Gesture cancelled: smoothly spring back into place.
-            if (livePredictive) {
-                if (pageAnim != null) {
-                    scope.launch {
-                        pageAnim.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+
+                override fun onBackProgressed(backEvent: BackEvent) {
+                    if (!livePredictive) return
+                    val rawProgress = backEvent.progress.coerceIn(0f, 1f)
+                    val touchProgress = if (!backEvent.touchX.isNaN() && !startTouchX.isNaN()) {
+                        (kotlin.math.abs(backEvent.touchX - startTouchX) / (screenWidthPx * 0.65f)).coerceIn(0f, 1f)
+                    } else {
+                        0f
                     }
-                } else if (target == BackTarget.WEB && !webBackAnimating) {
-                    scope.launch {
-                        webBackProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                    val drag = (maxOf(rawProgress, touchProgress) * MaxPredictiveDragFraction)
+                        .coerceIn(0f, MaxPredictiveDragFraction)
+                    val pageAnim = pageAnimFor(activeTarget)
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (pageAnim != null) {
+                            pageAnim.snapTo(1f - drag)
+                        } else if (activeTarget == BackTarget.WEB && !webBackAnimating) {
+                            webBackProgress.snapTo(drag)
+                        }
+                    }
+                }
+
+                override fun onBackInvoked() {
+                    val target = if (activeTarget != BackTarget.NONE) activeTarget else currentResolveTarget()
+                    Log.d("StriderBack", "invoked target=$target live=$livePredictive")
+                    activeTarget = BackTarget.NONE
+                    startTouchX = Float.NaN
+                    currentPerformBack(target)
+                }
+
+                override fun onBackCancelled() {
+                    val target = activeTarget
+                    Log.d("StriderBack", "cancelled target=$target live=$livePredictive")
+                    activeTarget = BackTarget.NONE
+                    startTouchX = Float.NaN
+                    if (!livePredictive) return
+                    val pageAnim = pageAnimFor(target)
+                    if (pageAnim != null) {
+                        scope.launch(Dispatchers.Main.immediate) {
+                            pageAnim.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+                        }
+                    } else if (target == BackTarget.WEB && !webBackAnimating) {
+                        scope.launch(Dispatchers.Main.immediate) {
+                            webBackProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                        }
                     }
                 }
             }
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+            onDispose {
+                runCatching { dispatcher.unregisterOnBackInvokedCallback(callback) }
+            }
+        }
+    } else {
+        BackHandler(enabled = canHandleBack) {
+            performBack(resolveBackTarget())
         }
     }
 
@@ -1049,11 +1112,10 @@ private fun StriderRoot(
         }
 
         // Slide-in Settings subpage (opened from Menu sheet)
-        val settingsCover = maxOf(themeAnim.value, scriptsAnim.value)
         PredictiveSlidePage(
             visible = settingsOpen || settingsAnim.value > 0.001f,
             openProgress = { settingsAnim.value },
-            coveredProgress = { if (settingsOpen) settingsCover else 0f },
+            coveredProgress = { if (settingsOpen) maxOf(themeAnim.value, scriptsAnim.value) else 0f },
             isDark = isDark,
         ) {
             SettingsScreen(
