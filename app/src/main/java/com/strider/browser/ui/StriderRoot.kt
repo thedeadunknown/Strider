@@ -673,7 +673,9 @@ private fun StriderRoot(
                 ) {
                     navTabs.forEachIndexed { idx, tab ->
                         val selected = pagerState.currentPage == idx
-                        val tint = if (selected) accentColor else inactiveColor
+                        // Always draw base content in inactiveColor: LiquidBottomTabs applies ColorFilter.tint(accentColor)
+                        // exclusively inside the sliding pill layer so both Home and Tabs split cleanly half-white / half-accent.
+                        val tint = inactiveColor
                         LiquidBottomTab(
                             onClick = {
                                 haptics.tick()
