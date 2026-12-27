@@ -975,21 +975,22 @@ private fun BrowserWebView(
                             view: WebView?,
                             request: WebResourceRequest?,
                         ): WebResourceResponse? {
-                            val reqUrl = request?.url ?: return null
+                            val req = request ?: return null
                             val s = viewModel.uiState.settings
                             val currentTab = viewModel.uiState.tabs.firstOrNull { it.id == tab.id }
-                            val blocked = AdBlocker.isBlocked(
-                                requestUrl = reqUrl,
+                            val result = AdBlocker.interceptRequest(
+                                request = req,
+                                pageUrl = currentTab?.url,
                                 pageHost = currentTab?.host,
                                 enabled = s.adBlockEnabled,
                                 allowlistedHosts = s.allowlistedHosts,
                                 customBlockHosts = s.customBlockHosts,
                             )
-                            return if (blocked) {
+                            return if (result.blocked) {
                                 view?.post { viewModel.onAdBlocked(tab.id) }
-                                AdBlocker.emptyResponse()
+                                result.response ?: AdBlocker.emptyResponse()
                             } else {
-                                super.shouldInterceptRequest(view, request)
+                                super.shouldInterceptRequest(view, req)
                             }
                         }
 
@@ -1025,6 +1026,7 @@ private fun BrowserWebView(
                                     canGoForward = view?.canGoForward() == true,
                                 )
                             }
+                            view?.let { viewModel.injectEarlyAdBlockCosmetics(it, u) }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {

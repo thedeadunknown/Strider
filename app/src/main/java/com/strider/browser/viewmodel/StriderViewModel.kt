@@ -54,10 +54,26 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     var previewVersion by mutableIntStateOf(0)
         private set
 
+    var adBlockStatus by mutableStateOf(AdBlocker.statusText)
+        private set
+
+    var adBlockUpdating by mutableStateOf(false)
+        private set
+
     var uiState by mutableStateOf(loadInitialState())
         private set
 
     init {
+        // Initialize Brave adblock-rust engine off the main thread (loads cached binary or baseline immediately,
+        // then refreshes EasyList + EasyPrivacy + uBlock Origin Filters + Brave lists if stale).
+        viewModelScope.launch(Dispatchers.IO) {
+            AdBlocker.init(app) { status ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    adBlockStatus = status
+                    adBlockUpdating = AdBlocker.isUpdating
+                }
+            }
+        }
         // Prune orphaned thumbnails and preload thumbnails for restored tabs.
         val validIds = uiState.tabs.filterNot { it.isIncognito }.map { it.id }.toSet()
         viewModelScope.launch(Dispatchers.IO) {
@@ -209,6 +225,40 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAdBlockEnabled(enabled: Boolean) = updateSettings { it.copy(adBlockEnabled = enabled) }
+
+    fun updateAdBlockFilters() {
+        if (adBlockUpdating) return
+        adBlockUpdating = true
+        adBlockStatus = "Updating Brave & EasyList filters…"
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = AdBlocker.refreshFilters(getApplication(), force = true) { status ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    adBlockStatus = status
+                    adBlockUpdating = AdBlocker.isUpdating
+                }
+            }
+            launch(Dispatchers.Main) {
+                adBlockUpdating = false
+                adBlockStatus = AdBlocker.statusText
+                showNotice(
+                    if (ok) "Brave adblock filter lists updated" else "Could not update filter lists",
+                    isError = !ok,
+                )
+            }
+        }
+    }
+
+    fun injectEarlyAdBlockCosmetics(webView: WebView, url: String) {
+        val s = uiState.settings
+        AdBlocker.injectCosmetics(
+            webView = webView,
+            pageUrl = url,
+            enabled = s.adBlockEnabled,
+            allowlistedHosts = s.allowlistedHosts,
+            includeScriptlets = true,
+        )
+    }
+
     fun setBlockPopups(enabled: Boolean) {
         updateSettings { it.copy(blockPopups = enabled) }
         applyWebViewSettingsToAll()
@@ -599,6 +649,14 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun injectScriptsAndStyles(webView: WebView, url: String) {
+        val s = uiState.settings
+        AdBlocker.injectCosmetics(
+            webView = webView,
+            pageUrl = url,
+            enabled = s.adBlockEnabled,
+            allowlistedHosts = s.allowlistedHosts,
+            includeScriptlets = false,
+        )
         val host = AdBlocker.normalizeHost(runCatching { Uri.parse(url).host }.getOrNull())
         if (uiState.settings.forceDarkWeb) {
             val darkCss = """

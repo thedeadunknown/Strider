@@ -109,4 +109,7 @@ dependencies {
     // Kyant0/AndroidLiquidGlass (optional Liquid bottom pill)
     implementation("io.github.kyant0:backdrop:2.0.2")
     implementation("io.github.kyant0:shapes:1.2.1")
+
+    // Brave's open-source adblock-rust 0.13.x engine (network blocking + cosmetic CSS + scriptlets)
+    implementation("io.github.mlm-games:adblock:0.1.3")
 }

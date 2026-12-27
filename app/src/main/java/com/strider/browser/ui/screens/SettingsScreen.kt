@@ -259,7 +259,7 @@ fun SettingsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         title = "Ad & tracker blocker",
-                        summary = "${s.totalAdsBlocked} blocked across all tabs.",
+                        summary = "${s.totalAdsBlocked} blocked · ${viewModel.adBlockStatus}",
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Shield,
@@ -272,6 +272,22 @@ fun SettingsScreen(
                         onCheckedChange = {
                             haptics.tick()
                             viewModel.setAdBlockEnabled(it)
+                        },
+                    )
+                    ArrowPreference(
+                        title = "Update filter lists",
+                        summary = if (viewModel.adBlockUpdating) "Downloading EasyList, EasyPrivacy, uBlock & Brave…" else "Tap to refresh Brave, EasyList, EasyPrivacy & uBlock lists",
+                        startAction = {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.updateAdBlockFilters()
                         },
                     )
                     ArrowPreference(
