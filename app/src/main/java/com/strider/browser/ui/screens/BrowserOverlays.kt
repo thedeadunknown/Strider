@@ -25,12 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
@@ -595,37 +593,31 @@ fun BoxScope.BrowserMenuSheet(
                     .background(dividerColor),
             )
 
-            // Vertical icon + label action rows
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                rows.forEach { item ->
-                    val tint = if (item.active) colorScheme.primary else fgTint
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = item.onClick)
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
-                            tint = tint,
-                            modifier = Modifier.size(21.dp),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            text = item.label,
-                            fontSize = 15.sp,
-                            fontWeight = if (item.active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = tint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+            // Vertical icon + label action rows (GlassDropdownPopup already provides scrolling)
+            rows.forEach { item ->
+                val tint = if (item.active) colorScheme.primary else fgTint
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = item.onClick)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.label,
+                        tint = tint,
+                        modifier = Modifier.size(21.dp),
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        text = item.label,
+                        fontSize = 15.sp,
+                        fontWeight = if (item.active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
     }
