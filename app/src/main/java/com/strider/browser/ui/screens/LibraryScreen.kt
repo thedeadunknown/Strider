@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,10 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.strider.browser.model.BrowserUiState
@@ -57,6 +61,9 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -67,6 +74,7 @@ fun LibraryScreen(
     viewModel: StriderViewModel,
     initialSection: Int = 0,
     bottomPadding: Dp,
+    onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val haptics = rememberAppHaptics()
@@ -88,6 +96,24 @@ fun LibraryScreen(
                 backdrop = backdrop,
                 progressiveBlur = true,
                 title = "Library",
+                navigationIcon = {
+                    GlassIconButton(
+                        onClick = {
+                            haptics.tap()
+                            onBack()
+                        },
+                    ) {
+                        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        Icon(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer { if (rtl) scaleX = -1f },
+                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                            contentDescription = "Back",
+                            tint = colorScheme.onBackground,
+                        )
+                    }
+                },
                 actions = {
                     if (section == 0) {
                         GlassIconButton(onClick = {
@@ -122,6 +148,7 @@ fun LibraryScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .scrollEndHaptic()
                 .overScrollTopAppBar(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),

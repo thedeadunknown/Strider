@@ -49,18 +49,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -116,9 +117,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassNavigationBar
-import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -163,14 +161,13 @@ private fun StriderRoot(
     val haptics = rememberAppHaptics()
     val context = LocalContext.current
     val navTabs = listOf(
-        NavTab("Home", Icons.Filled.Public),
+        NavTab("Home", Icons.Filled.Home),
         NavTab(if (state.tabs.size > 1) "Tabs (${state.tabs.size})" else "Tabs", Icons.Filled.Layers),
-        NavTab("Library", Icons.Filled.Bookmark),
-        NavTab("Menu", Icons.Filled.Menu),
     )
-    // Pager has 3 real pages (Home=0, Tabs=1, Library=2); Menu (index 3) opens the Via-style bottom sheet.
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    // Middle pill has 2 real pages (Home=0, Tabs=1); left circle = Search, right circle = Menu.
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { navTabs.size })
 
+    var libraryOpen by rememberSaveable { mutableStateOf(false) }
     var librarySection by rememberSaveable { mutableStateOf(0) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var themeOpen by rememberSaveable { mutableStateOf(false) }
@@ -186,6 +183,7 @@ private fun StriderRoot(
         themeOpen ||
         scriptsOpen ||
         settingsOpen ||
+        libraryOpen ||
         pagerState.currentPage != 0 ||
         !state.activeTab.isStartPage ||
         (viewModel.activeWebView()?.canGoBack() == true)
@@ -203,14 +201,13 @@ private fun StriderRoot(
             themeOpen -> themeOpen = false
             scriptsOpen -> scriptsOpen = false
             settingsOpen -> settingsOpen = false
+            libraryOpen -> libraryOpen = false
             pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
             else -> viewModel.goBack()
         }
     }
 
     val surfaceColor = colorScheme.surface
-    val miuixBlurBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled && !s.floatingBottomBar)
-    val webMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled && !s.floatingBottomBar)
     val pageBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val rootBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
@@ -225,9 +222,7 @@ private fun StriderRoot(
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showAddressPillOnBrowse = pagerState.currentPage == 0 && !state.activeTab.isStartPage
     val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
-    val activeMiuixBackdrop = (if (showAddressPillOnBrowse) webMiuixBackdrop else miuixBlurBackdrop)
-        .takeIf { isRuntimeShaderSupported() }
-    val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 144.dp else 88.dp
+    val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
 
     Scaffold {
@@ -241,9 +236,8 @@ private fun StriderRoot(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (miuixBlurBackdrop != null) Modifier.miuixLayerBackdrop(miuixBlurBackdrop) else Modifier)
                 .then(if (pageBackdrop != null) Modifier.miuixLayerBackdrop(pageBackdrop) else Modifier)
-                .then(if (s.floatingBottomBar) Modifier.kyantLayerBackdrop(rootBackdrop) else Modifier),
+                .kyantLayerBackdrop(rootBackdrop),
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -267,18 +261,8 @@ private fun StriderRoot(
                     1 -> TabsScreen(
                         state = state,
                         viewModel = viewModel,
-                        bottomPadding = navBarInset + 88.dp,
+                        bottomPadding = navBarInset + 92.dp,
                         onJumpToBrowse = { scope.launch { pagerState.animateScrollToPage(0) } },
-                    )
-                    2 -> LibraryScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        initialSection = librarySection,
-                        bottomPadding = navBarInset + 88.dp,
-                        onOpenUrl = { url ->
-                            viewModel.navigate(url)
-                            scope.launch { pagerState.animateScrollToPage(0) }
-                        },
                     )
                 }
             }
@@ -293,7 +277,6 @@ private fun StriderRoot(
                     .fillMaxSize()
                     .padding(top = statusInset)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
                     .kyantLayerBackdrop(webBackdrop),
             ) {
                 key(activeTab.id) {
@@ -421,51 +404,51 @@ private fun StriderRoot(
             )
         }
 
-        // KernelSU v3.3.2 default GlassNavigationBar OR optional Kyant0 draggable Liquid pill
+        // 3-piece floating nav bar: [ Search ]  [ Home | Tabs ]  [ Menu ]
         AnimatedVisibility(
             visible = barsVisible,
             enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            if (!s.floatingBottomBar) {
-                GlassNavigationBar(
-                    items = navTabs.map { tab ->
-                        GlassNavigationItem(
-                            icon = tab.icon,
-                            label = tab.label,
-                        )
-                    },
-                    selectedIndex = if (state.menuSheetOpen) 3 else pagerState.targetPage,
-                    onSelect = { idx ->
-                        haptics.tick()
-                        if (idx == 3) {
-                            viewModel.setMenuSheetOpen(!state.menuSheetOpen)
-                        } else {
-                            if (pagerState.currentPage == 0 && idx != 0) {
-                                viewModel.captureTabPreview()
-                            }
-                            scope.launch { pagerState.animateScrollToPage(idx) }
-                        }
-                    },
-                    backdrop = activeMiuixBackdrop,
-                    modifier = Modifier
-                        .pointerInput(Unit) { detectTapGestures { } }
-                        .padding(horizontal = 24.dp)
-                        .widthIn(max = 400.dp),
-                )
-            } else {
-                val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
-                val accentColor = colorScheme.primary
+            val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
+            val accentColor = colorScheme.primary
+            val useLens = s.floatingBottomBar && s.liquidGlassEnabled
 
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Left circle: Search
+                FloatingCircleActionButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    backdrop = activeGlassBackdrop,
+                    isDark = isDark,
+                    blurEnabled = s.blurEnabled,
+                    blurIntensity = s.blurIntensity,
+                    liquidGlassEnabled = useLens,
+                    tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+                    onClick = {
+                        haptics.tap()
+                        viewModel.setAddressEditorOpen(true)
+                    },
+                )
+
+                // Middle capsule pill: Home | Tabs ONLY
                 LiquidBottomTabs(
-                    selectedTabIndex = { if (state.menuSheetOpen) 3 else pagerState.targetPage },
+                    selectedTabIndex = { pagerState.targetPage },
                     onTabSelected = { idx ->
-                        if (idx == 3) {
-                            viewModel.setMenuSheetOpen(true)
-                        } else {
-                            scope.launch { pagerState.animateScrollToPage(idx) }
+                        if (pagerState.currentPage == 0 && idx != 0) {
+                            viewModel.captureTabPreview()
                         }
+                        scope.launch { pagerState.animateScrollToPage(idx) }
                     },
                     backdrop = activeGlassBackdrop,
                     tabsCount = navTabs.size,
@@ -473,25 +456,19 @@ private fun StriderRoot(
                     accentColor = accentColor,
                     blurEnabled = s.blurEnabled,
                     blurIntensity = s.blurIntensity,
-                    liquidGlassEnabled = s.liquidGlassEnabled,
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(horizontal = 22.dp, vertical = 14.dp),
+                    liquidGlassEnabled = useLens,
+                    modifier = Modifier.weight(1f),
                 ) {
                     navTabs.forEachIndexed { idx, tab ->
-                        val selected = if (state.menuSheetOpen) idx == 3 else pagerState.currentPage == idx
+                        val selected = pagerState.currentPage == idx
                         val tint = if (selected) accentColor else inactiveColor
                         LiquidBottomTab(
                             onClick = {
                                 haptics.tick()
-                                if (idx == 3) {
-                                    viewModel.setMenuSheetOpen(!state.menuSheetOpen)
-                                } else {
-                                    if (pagerState.currentPage == 0 && idx != 0) {
-                                        viewModel.captureTabPreview()
-                                    }
-                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                if (pagerState.currentPage == 0 && idx != 0) {
+                                    viewModel.captureTabPreview()
                                 }
+                                scope.launch { pagerState.animateScrollToPage(idx) }
                             },
                         ) {
                             Icon(
@@ -510,7 +487,43 @@ private fun StriderRoot(
                         }
                     }
                 }
+
+                // Right circle: Menu
+                FloatingCircleActionButton(
+                    icon = Icons.Rounded.Menu,
+                    contentDescription = "Menu",
+                    backdrop = activeGlassBackdrop,
+                    isDark = isDark,
+                    blurEnabled = s.blurEnabled,
+                    blurIntensity = s.blurIntensity,
+                    liquidGlassEnabled = useLens,
+                    tint = if (state.menuSheetOpen) accentColor else if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+                    onClick = {
+                        haptics.tick()
+                        viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                    },
+                )
             }
+        }
+
+        // Slide-in Library subpage (opened from Menu -> Bookmarks / History)
+        AnimatedVisibility(
+            visible = libraryOpen,
+            enter = slideInHorizontally(animationSpec = tween(260)) { it },
+            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        ) {
+            LibraryScreen(
+                state = state,
+                viewModel = viewModel,
+                initialSection = librarySection,
+                bottomPadding = navBarInset + 24.dp,
+                onBack = { libraryOpen = false },
+                onOpenUrl = { url ->
+                    libraryOpen = false
+                    viewModel.navigate(url)
+                    scope.launch { pagerState.animateScrollToPage(0) }
+                },
+            )
         }
 
         // Slide-in Settings subpage (opened from Menu sheet)
@@ -607,12 +620,12 @@ private fun StriderRoot(
                 onOpenBookmarks = {
                     if (pagerState.currentPage == 0) viewModel.captureTabPreview()
                     librarySection = 0
-                    scope.launch { pagerState.animateScrollToPage(2) }
+                    libraryOpen = true
                 },
                 onOpenHistory = {
                     if (pagerState.currentPage == 0) viewModel.captureTabPreview()
                     librarySection = 1
-                    scope.launch { pagerState.animateScrollToPage(2) }
+                    libraryOpen = true
                 },
                 onOpenScripts = { scriptsOpen = true },
                 onOpenSettings = { settingsOpen = true },
@@ -657,6 +670,44 @@ private fun StriderRoot(
         }
     }
     }
+    }
+}
+
+@Composable
+private fun FloatingCircleActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    backdrop: com.kyant.backdrop.Backdrop?,
+    isDark: Boolean,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    LiquidGlassPill(
+        backdrop = backdrop,
+        isDark = isDark,
+        blurEnabled = blurEnabled,
+        blurIntensity = blurIntensity,
+        liquidGlassEnabled = liquidGlassEnabled,
+        height = 64.dp,
+        modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
     }
 }
 
