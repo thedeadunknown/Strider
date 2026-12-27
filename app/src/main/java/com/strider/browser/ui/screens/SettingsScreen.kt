@@ -276,7 +276,7 @@ fun SettingsScreen(
                     )
                     ArrowPreference(
                         title = "Update filter lists",
-                        summary = if (viewModel.adBlockUpdating) "Downloading Brave, AdGuard, EasyList & uBlock…" else "Tap to refresh 10 Brave, AdGuard, EasyList & uBlock lists",
+                        summary = if (viewModel.adBlockUpdating) "Downloading Brave, AdGuard, EasyList & uBlock…" else "Tap to refresh 11 Brave, AdGuard, EasyList & uBlock lists",
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,

@@ -962,6 +962,16 @@ private fun BrowserWebView(
                     addJavascriptInterface(
                         object {
                             @JavascriptInterface
+                            fun isShieldEnabled(pageUrl: String?): Boolean {
+                                val s = viewModel.uiState.settings
+                                return AdBlocker.isShieldEnabledForUrl(
+                                    pageUrl = pageUrl,
+                                    enabled = s.adBlockEnabled,
+                                    allowlistedHosts = s.allowlistedHosts,
+                                )
+                            }
+
+                            @JavascriptInterface
                             fun shouldBlock(url: String?, pageUrl: String?, type: String?): Boolean {
                                 if (url.isNullOrBlank()) return false
                                 val s = viewModel.uiState.settings
@@ -982,13 +992,14 @@ private fun BrowserWebView(
                         "__striderShields",
                     )
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                        runCatching {
+                        val registered = runCatching {
                             WebViewCompat.addDocumentStartJavaScript(
                                 this,
                                 AdBlocker.DOCUMENT_START_SHIELD_JS,
                                 setOf("*"),
                             )
                         }
+                        if (registered.isFailure) { /* fallback runs in onPageStarted */ }
                     }
                     setDownloadListener { url, ua, cd, mime, _ ->
                         viewModel.enqueueDownload(url, ua, cd, mime)
