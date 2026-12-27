@@ -229,6 +229,7 @@ private fun StriderRoot(
     }
 
     val surfaceColor = colorScheme.surface
+    val outerBackdropBg = if (isDark) Color.Black else Color(0xFFE5E5EA)
     val pageBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val webMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val rootBackdrop = rememberKyantLayerBackdrop {
@@ -237,6 +238,12 @@ private fun StriderRoot(
     }
     val webBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
+        drawContent()
+    }
+    // Captures the live scaled + dimmed scene (including rounded corners & outer gutter)
+    // so the floating nav bar always renders real-time blur during Menu open/close.
+    val navGlassBackdrop = rememberKyantLayerBackdrop {
+        drawRect(outerBackdropBg)
         drawContent()
     }
 
@@ -259,8 +266,14 @@ private fun StriderRoot(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isDark) Color.Black else Color(0xFFE5E5EA)),
+            .background(outerBackdropBg),
     ) {
+        // Live backdrop wrapper capturing the scaled background + dim scrim for the floating nav bar
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .kyantLayerBackdrop(navGlassBackdrop),
+        ) {
         // Scaled background depth wrapper (dim + scale only — no background blur)
         Box(
             modifier = Modifier
@@ -467,6 +480,8 @@ private fun StriderRoot(
                     ),
             )
         }
+        // Close navGlassBackdrop wrapper before Menu popup & floating nav bar
+        }
 
         // Exact Miuix GlassDropdownPopup anchored just above the bottom-right Menu circle
         if (!menuAnchorBounds.isEmpty) {
@@ -528,7 +543,7 @@ private fun StriderRoot(
                 FloatingCircleActionButton(
                     icon = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    backdrop = activeGlassBackdrop,
+                    backdrop = navGlassBackdrop,
                     isDark = isDark,
                     blurEnabled = s.blurEnabled,
                     blurIntensity = s.blurIntensity,
@@ -549,7 +564,7 @@ private fun StriderRoot(
                         }
                         scope.launch { pagerState.animateScrollToPage(idx) }
                     },
-                    backdrop = activeGlassBackdrop,
+                    backdrop = navGlassBackdrop,
                     tabsCount = navTabs.size,
                     isDark = isDark,
                     accentColor = accentColor,
@@ -596,7 +611,7 @@ private fun StriderRoot(
                     FloatingCircleActionButton(
                         icon = if (state.menuSheetOpen) Icons.Rounded.Close else Icons.Rounded.Menu,
                         contentDescription = if (state.menuSheetOpen) "Close menu" else "Menu",
-                        backdrop = activeGlassBackdrop,
+                        backdrop = navGlassBackdrop,
                         isDark = isDark,
                         blurEnabled = s.blurEnabled,
                         blurIntensity = s.blurIntensity,
