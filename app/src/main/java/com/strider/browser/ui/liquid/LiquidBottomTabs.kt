@@ -348,7 +348,7 @@ fun LiquidBottomTabs(
                                 lens(
                                     12f.dp.toPx() * progress,
                                     16f.dp.toPx() * progress,
-                                    chromaticAberration = true,
+                                    chromaticAberration = false,
                                 )
                             }
                         },
