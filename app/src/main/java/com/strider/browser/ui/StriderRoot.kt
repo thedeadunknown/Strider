@@ -10,6 +10,7 @@ import android.net.http.SslError
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -101,6 +102,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import com.strider.browser.data.AdBlocker
@@ -956,6 +959,37 @@ private fun BrowserWebView(
                     )
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     viewModel.applySettingsToWebView(this, tab.desktopMode)
+                    addJavascriptInterface(
+                        object {
+                            @JavascriptInterface
+                            fun shouldBlock(url: String?, pageUrl: String?, type: String?): Boolean {
+                                if (url.isNullOrBlank()) return false
+                                val s = viewModel.uiState.settings
+                                val blocked = AdBlocker.shouldBlockUrl(
+                                    url = url,
+                                    pageUrl = pageUrl,
+                                    requestType = type ?: "xmlhttprequest",
+                                    enabled = s.adBlockEnabled,
+                                    allowlistedHosts = s.allowlistedHosts,
+                                    customBlockHosts = s.customBlockHosts,
+                                )
+                                if (blocked) {
+                                    post { viewModel.onAdBlocked(tab.id) }
+                                }
+                                return blocked
+                            }
+                        },
+                        "__striderShields",
+                    )
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                        runCatching {
+                            WebViewCompat.addDocumentStartJavaScript(
+                                this,
+                                AdBlocker.DOCUMENT_START_SHIELD_JS,
+                                setOf("*"),
+                            )
+                        }
+                    }
                     setDownloadListener { url, ua, cd, mime, _ ->
                         viewModel.enqueueDownload(url, ua, cd, mime)
                     }
@@ -979,16 +1013,17 @@ private fun BrowserWebView(
                             val s = viewModel.uiState.settings
                             val currentTab = viewModel.uiState.tabs.firstOrNull { it.id == tab.id }
                             val result = AdBlocker.interceptRequest(
+                                tabId = tab.id,
                                 request = req,
-                                pageUrl = currentTab?.url,
-                                pageHost = currentTab?.host,
+                                fallbackPageUrl = currentTab?.url,
+                                fallbackPageHost = currentTab?.host,
                                 enabled = s.adBlockEnabled,
                                 allowlistedHosts = s.allowlistedHosts,
                                 customBlockHosts = s.customBlockHosts,
                             )
                             return if (result.blocked) {
                                 view?.post { viewModel.onAdBlocked(tab.id) }
-                                result.response ?: AdBlocker.emptyResponse()
+                                result.response ?: AdBlocker.blockedResponse()
                             } else {
                                 super.shouldInterceptRequest(view, req)
                             }
@@ -1017,6 +1052,7 @@ private fun BrowserWebView(
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             val u = url ?: return
+                            AdBlocker.recordMainFrameUrl(tab.id, u)
                             viewModel.updateTab(tab.id) {
                                 it.copy(
                                     url = u,
@@ -1026,7 +1062,12 @@ private fun BrowserWebView(
                                     canGoForward = view?.canGoForward() == true,
                                 )
                             }
-                            view?.let { viewModel.injectEarlyAdBlockCosmetics(it, u) }
+                            view?.let { wv ->
+                                if (viewModel.uiState.settings.adBlockEnabled) {
+                                    wv.evaluateJavascript(AdBlocker.DOCUMENT_START_SHIELD_JS, null)
+                                }
+                                viewModel.injectEarlyAdBlockCosmetics(wv, u)
+                            }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {

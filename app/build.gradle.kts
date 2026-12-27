@@ -110,6 +110,9 @@ dependencies {
     implementation("io.github.kyant0:backdrop:2.0.2")
     implementation("io.github.kyant0:shapes:1.2.1")
 
+    // AndroidX WebKit for document-start JS shield injection (Brave-style fetch/XHR/beacon blocking)
+    implementation("androidx.webkit:webkit:1.18.0")
+
     // Brave's open-source adblock-rust 0.13.x engine (network blocking + cosmetic CSS + scriptlets)
     implementation("io.github.mlm-games:adblock:0.1.3")
 }

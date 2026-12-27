@@ -11,9 +11,12 @@ import org.mlm.adblock.AdblockEngine
 import org.mlm.adblock.RequestTypeMapper
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -22,12 +25,13 @@ import kotlin.concurrent.write
 /**
  * Brave-grade ad & tracker blocker powered by Brave's open-source `adblock-rust` engine (0.13.x).
  *
- * Features:
- * - Full ABP/uBlock/Brave network filtering (`$third-party`, `$script`, `$redirect`, `$important`, `@@` exceptions)
- * - Cosmetic element-hiding CSS (`cos.css()`) and Brave scriptlets (`+js(...)`)
- * - Instant startup via serialized binary cache (`filesDir/adblock/engine.bin`)
- * - Offline baseline rules bundled in `assets/adblock/brave-base.txt`
- * - Background auto-update from EasyList, EasyPrivacy, uBlock Origin Filters, Brave lists, and Peter Lowe
+ * Two-layer protection matching Brave Shields:
+ * 1. Network layer (`shouldInterceptRequest`): returns HTTP 403 + aborting stream (instead of 200 OK)
+ *    for hard-blocked resources, and serves decoded `data:` stubs only for genuine `$redirect` rules.
+ * 2. Document-start JS layer (`StriderShields`): intercepts `fetch` (including `mode: 'no-cors'`),
+ *    `XMLHttpRequest`, and `navigator.sendBeacon` before page scripts run so blocked probes actually
+ *    reject like Brave's native `net::ERR_BLOCKED_BY_CLIENT`.
+ * Plus cosmetic element-hiding CSS (`cos.css()`) and Brave `+js(...)` scriptlets.
  */
 object AdBlocker {
 
@@ -36,10 +40,15 @@ object AdBlocker {
         val url: String,
     )
 
+    private const val ENGINE_CACHE_VERSION = 2
+
     private val filterSources = listOf(
         FilterSource("easylist.txt", "https://easylist-downloads.adblockplus.org/easylist.txt"),
         FilterSource("easyprivacy.txt", "https://easylist.to/easylist/easyprivacy.txt"),
         FilterSource("ublock-filters.txt", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"),
+        FilterSource("ublock-privacy.txt", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt"),
+        FilterSource("ublock-badware.txt", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"),
+        FilterSource("adguard-dns.txt", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"),
         FilterSource("brave-specific.txt", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt"),
         FilterSource("brave-android-specific.txt", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt"),
         FilterSource("brave-unbreak.txt", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
@@ -50,11 +59,84 @@ object AdBlocker {
     private const val BASE_ASSET = "adblock/brave-base.txt"
     private const val RESOURCES_ASSET = "adblock/resources.json"
 
+    /**
+     * Injected at document-start via `WebViewCompat.addDocumentStartJavaScript` (with `onPageStarted`
+     * fallback). Mirrors Brave's `net::ERR_BLOCKED_BY_CLIENT` for `fetch`, `XHR`, and `sendBeacon`,
+     * including `mode: 'no-cors'` requests where Android WebView's `shouldInterceptRequest` cannot
+     * directly return a network error status.
+     */
+    const val DOCUMENT_START_SHIELD_JS: String = """
+(function(){
+  if (window.__striderShieldInstalled || !window.__striderShields) return;
+  window.__striderShieldInstalled = true;
+  var bridge = window.__striderShields;
+  function resolveUrl(input) {
+    try {
+      if (typeof input === 'string') return new URL(input, location.href).href;
+      if (input && typeof input.url === 'string') return new URL(input.url, location.href).href;
+    } catch (e) {}
+    return '';
+  }
+  function isBlocked(url, type) {
+    try {
+      if (!url || (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0)) return false;
+      return !!bridge.shouldBlock(url, location.href, type);
+    } catch (e) {
+      return false;
+    }
+  }
+  var origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = function(input, init) {
+      var u = resolveUrl(input);
+      if (isBlocked(u, 'xmlhttprequest')) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return origFetch.apply(this, arguments);
+    };
+  }
+  var XHR = window.XMLHttpRequest;
+  if (XHR && XHR.prototype) {
+    var origOpen = XHR.prototype.open;
+    var origSend = XHR.prototype.send;
+    XHR.prototype.open = function(method, url) {
+      this.__striderBlocked = isBlocked(resolveUrl(String(url || '')), 'xmlhttprequest');
+      return origOpen.apply(this, arguments);
+    };
+    XHR.prototype.send = function() {
+      if (this.__striderBlocked) {
+        var self = this;
+        setTimeout(function() {
+          try {
+            Object.defineProperty(self, 'readyState', { value: 4, configurable: true });
+            Object.defineProperty(self, 'status', { value: 0, configurable: true });
+            self.dispatchEvent(new Event('error'));
+            self.dispatchEvent(new Event('loadend'));
+          } catch (e) {}
+        }, 0);
+        return;
+      }
+      return origSend.apply(this, arguments);
+    };
+  }
+  if (navigator && typeof navigator.sendBeacon === 'function') {
+    var origBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = function(url, data) {
+      if (isBlocked(resolveUrl(String(url || '')), 'xmlhttprequest')) return false;
+      return origBeacon.apply(navigator, arguments);
+    };
+  }
+})();
+"""
+
     private val lock = ReentrantReadWriteLock()
     private var engine: AdblockEngine? = null
     private var resourcesJson: String? = null
     private val initialized = AtomicBoolean(false)
     private val updating = AtomicBoolean(false)
+
+    // Thread-safe per-tab main-frame URL tracker so shouldInterceptRequest never races Compose state.
+    private val tabMainFrameUrls = ConcurrentHashMap<String, String>()
 
     @Volatile
     var statusText: String = "Brave adblock-rust · initializing…"
@@ -65,7 +147,6 @@ object AdBlocker {
         private set
 
     private val defaultBlockedHosts: Set<String> = hashSetOf(
-        // Fast pre-engine fallback while Rust finishes first compile
         "doubleclick.net",
         "googlesyndication.com",
         "googleadservices.com",
@@ -126,15 +207,42 @@ object AdBlocker {
         "mc.yandex.ru",
     )
 
-    private val emptyBytes = ByteArray(0)
+    private class BlockedInputStream : InputStream() {
+        override fun read(): Int = throw IOException("ERR_BLOCKED_BY_CLIENT")
+        override fun read(b: ByteArray, off: Int, len: Int): Int = throw IOException("ERR_BLOCKED_BY_CLIENT")
+        override fun available(): Int = 0
+    }
 
     data class InterceptResult(
         val blocked: Boolean,
         val response: WebResourceResponse?,
     )
 
-    fun emptyResponse(mimeType: String = "text/plain"): WebResourceResponse =
-        WebResourceResponse(mimeType, "UTF-8", ByteArrayInputStream(emptyBytes))
+    fun recordMainFrameUrl(tabId: String, url: String) {
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            tabMainFrameUrls[tabId] = url
+        }
+    }
+
+    /**
+     * Returns an HTTP 403 response backed by an aborting `InputStream` so Chromium rejects
+     * blocked `<script>`, `<img>`, `<iframe>`, CSS, and CORS `fetch()` calls instead of treating
+     * them as HTTP 200 OK reachable responses.
+     */
+    fun blockedResponse(mimeType: String = "text/plain"): WebResourceResponse =
+        WebResourceResponse(
+            mimeType,
+            "UTF-8",
+            403,
+            "Blocked",
+            mapOf(
+                "Cache-Control" to "no-store",
+                "X-Blocked-By" to "Strider-Shields",
+            ),
+            BlockedInputStream(),
+        )
+
+    fun emptyResponse(mimeType: String = "text/plain"): WebResourceResponse = blockedResponse(mimeType)
 
     fun normalizeHost(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
@@ -143,7 +251,6 @@ object AdBlocker {
 
     /**
      * Initializes the Brave `adblock-rust` engine off the main thread.
-     * Safe to call multiple times.
      */
     fun init(context: Context, onStatusChanged: ((String) -> Unit)? = null) {
         if (!initialized.compareAndSet(false, true)) return
@@ -157,7 +264,10 @@ object AdBlocker {
         }.getOrNull()
         resourcesJson = loadedResources
 
-        // 1. Try fast binary cache first (full EasyList + EasyPrivacy + uBlock + Brave).
+        val meta = readMeta(metaFile)
+        val cacheVersion = meta.optInt("version", 0)
+
+        // 1. Try fast binary cache first.
         val loadedFromCache = if (binFile.exists() && binFile.length() > 1024L) {
             runCatching {
                 val candidate = AdblockEngine.create()
@@ -167,7 +277,6 @@ object AdBlocker {
                         candidate.loadResources(loadedResources)
                     }
                     swapEngine(candidate)
-                    val meta = readMeta(metaFile)
                     val count = meta.optInt("listCount", filterSources.size)
                     statusText = "Brave adblock-rust · $count lists active"
                     onStatusChanged?.invoke(statusText)
@@ -202,17 +311,18 @@ object AdBlocker {
             }
         }
 
-        // 3. Auto-update full lists in the background if never updated or older than 24 hours.
-        val lastUpdated = readMeta(metaFile).optLong("updatedAt", 0L)
-        if (!loadedFromCache || System.currentTimeMillis() - lastUpdated > UPDATE_INTERVAL_MS) {
-            refreshFilters(appCtx, force = false, onStatusChanged = onStatusChanged)
+        // 3. Refresh full lists when cache is missing, from an older engine version, or >24h old.
+        val lastUpdated = meta.optLong("updatedAt", 0L)
+        val needsUpgrade = cacheVersion < ENGINE_CACHE_VERSION
+        if (!loadedFromCache || needsUpgrade || System.currentTimeMillis() - lastUpdated > UPDATE_INTERVAL_MS) {
+            refreshFilters(appCtx, force = needsUpgrade, onStatusChanged = onStatusChanged)
         }
     }
 
     /**
-     * Downloads fresh EasyList, EasyPrivacy, uBlock Origin Filters, Brave lists, and Peter Lowe's list,
-     * compiles them into a single `adblock-rust` engine, serializes to `engine.bin`, and atomically swaps it in.
-     * Returns true if at least one list downloaded and compiled successfully.
+     * Downloads fresh EasyList, EasyPrivacy, uBlock Origin Filters/Privacy/Badware,
+     * AdGuard DNS Filter, Brave lists, and Peter Lowe's list, compiles into `adblock-rust`,
+     * serializes to `engine.bin`, and atomically swaps it in.
      */
     fun refreshFilters(
         context: Context,
@@ -222,7 +332,7 @@ object AdBlocker {
         if (!updating.compareAndSet(false, true)) return false
         isUpdating = true
         val prevStatus = statusText
-        statusText = "Updating Brave & EasyList filters…"
+        statusText = "Updating Brave & AdGuard filters…"
         onStatusChanged?.invoke(statusText)
 
         return try {
@@ -232,13 +342,13 @@ object AdBlocker {
             val metaFile = File(dir, "meta.json")
 
             var fetchedCount = 0
-            val combined = StringBuilder(4 * 1024 * 1024)
+            val combined = StringBuilder(8 * 1024 * 1024)
 
-            // Always include bundled Brave baseline as a floor.
-            runCatching {
-                appCtx.assets.open(BASE_ASSET).bufferedReader().use {
-                    combined.append(it.readText()).append('\n')
-                }
+            val baseText = runCatching {
+                appCtx.assets.open(BASE_ASSET).bufferedReader().use { it.readText() }
+            }.getOrNull()
+            if (!baseText.isNullOrBlank()) {
+                combined.append(baseText).append('\n')
             }
 
             for (source in filterSources) {
@@ -246,11 +356,14 @@ object AdBlocker {
                 val shouldFetch = force || !targetFile.exists() || targetFile.length() == 0L ||
                     (System.currentTimeMillis() - targetFile.lastModified() > UPDATE_INTERVAL_MS)
                 val content = if (shouldFetch) {
-                    downloadText(source.url)?.also { text ->
-                        if (text.length > 100) {
-                            runCatching { targetFile.writeText(text) }
-                        }
-                    } ?: runCatching { targetFile.takeIf { it.exists() }?.readText() }.getOrNull()
+                    val downloaded = downloadText(source.url)
+                    if (downloaded != null && downloaded.length > 100) {
+                        val saved = runCatching { targetFile.writeText(downloaded) }
+                        if (saved.isFailure) { /* ignore cache write error */ }
+                        downloaded
+                    } else {
+                        runCatching { targetFile.takeIf { it.exists() }?.readText() }.getOrNull()
+                    }
                 } else {
                     runCatching { targetFile.readText() }.getOrNull()
                 }
@@ -277,7 +390,6 @@ object AdBlocker {
                 return false
             }
 
-            // Persist binary engine BEFORE loading resources (resources aren't serialized).
             candidate.serializeTo(binFile)
 
             val res = resourcesJson ?: runCatching {
@@ -290,10 +402,12 @@ object AdBlocker {
             swapEngine(candidate)
 
             val meta = JSONObject().apply {
+                put("version", ENGINE_CACHE_VERSION)
                 put("updatedAt", System.currentTimeMillis())
                 put("listCount", fetchedCount)
             }
-            runCatching { metaFile.writeText(meta.toString()) }
+            val savedMeta = runCatching { metaFile.writeText(meta.toString()) }
+            if (savedMeta.isFailure) { /* ignore metadata write error */ }
 
             statusText = "Brave adblock-rust · $fetchedCount lists active"
             onStatusChanged?.invoke(statusText)
@@ -314,8 +428,8 @@ object AdBlocker {
             engine = next
             prev
         }
-        // Safe to close old engine after write lock releases — no reader holds it.
-        runCatching { old?.close() }
+        val closed = runCatching { old?.close() }
+        if (closed.isFailure) { /* ignore */ }
     }
 
     private fun downloadText(urlStr: String): String? {
@@ -323,7 +437,7 @@ object AdBlocker {
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
-                readTimeout = 20_000
+                readTimeout = 25_000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "StriderBrowser/1.0 (Android)")
             }
@@ -341,23 +455,80 @@ object AdBlocker {
     }.getOrDefault(JSONObject())
 
     /**
+     * Thread-safe URL check for the document-start JS shield (`fetch`, `XHR`, `sendBeacon`).
+     */
+    fun shouldBlockUrl(
+        url: String,
+        pageUrl: String?,
+        requestType: String,
+        enabled: Boolean,
+        allowlistedHosts: Set<String>,
+        customBlockHosts: Set<String>,
+    ): Boolean {
+        if (!enabled) return false
+        val reqUri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val scheme = reqUri.scheme?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+
+        val normalizedPage = normalizeHost(runCatching { Uri.parse(pageUrl).host }.getOrNull())
+        if (normalizedPage.isNotEmpty() && matchesSet(normalizedPage, allowlistedHosts)) {
+            return false
+        }
+
+        val reqHost = normalizeHost(reqUri.host)
+        if (reqHost.isEmpty()) return false
+        if (matchesSet(reqHost, customBlockHosts)) return true
+
+        val sourceUrl = pageUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: url
+        val decision = lock.read {
+            engine?.checkNetworkRequest(url, sourceUrl, requestType)
+        }
+        if (decision != null) {
+            if (decision.exception && !decision.important) return false
+            return decision.matched
+        }
+
+        if (normalizedPage.isNotEmpty() && (reqHost == normalizedPage || reqHost.endsWith(".$normalizedPage"))) {
+            return false
+        }
+        return matchesSet(reqHost, defaultBlockedHosts)
+    }
+
+    /**
      * Checks a WebView resource request using Brave's `adblock-rust` engine.
-     * Supports network blocking, `$important`, `@@` exceptions, and `$redirect` resource stubs.
+     * Supports network blocking (`403` + aborting stream), `$important`, `@@` exceptions,
+     * and genuine `$redirect` resource stubs.
      */
     fun interceptRequest(
+        tabId: String,
         request: WebResourceRequest,
-        pageUrl: String?,
-        pageHost: String?,
+        fallbackPageUrl: String?,
+        fallbackPageHost: String?,
         enabled: Boolean,
         allowlistedHosts: Set<String>,
         customBlockHosts: Set<String>,
     ): InterceptResult {
-        if (!enabled) return InterceptResult(false, null)
         val reqUri = request.url ?: return InterceptResult(false, null)
+        val reqUrlStr = reqUri.toString()
+        if (request.isForMainFrame) {
+            recordMainFrameUrl(tabId, reqUrlStr)
+            return InterceptResult(false, null)
+        }
+        if (!enabled) return InterceptResult(false, null)
+
         val scheme = reqUri.scheme?.lowercase() ?: return InterceptResult(false, null)
         if (scheme != "http" && scheme != "https") return InterceptResult(false, null)
 
-        val normalizedPage = normalizeHost(pageHost ?: runCatching { Uri.parse(pageUrl).host }.getOrNull())
+        val referer = request.requestHeaders?.entries
+            ?.firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+            ?.value
+        val sourceUrl = tabMainFrameUrls[tabId]
+            ?: referer?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: fallbackPageUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: fallbackPageHost?.takeIf { it.isNotBlank() }?.let { "https://$it/" }
+            ?: reqUrlStr
+
+        val normalizedPage = normalizeHost(runCatching { Uri.parse(sourceUrl).host }.getOrNull() ?: fallbackPageHost)
         if (normalizedPage.isNotEmpty() && matchesSet(normalizedPage, allowlistedHosts)) {
             return InterceptResult(false, null)
         }
@@ -365,22 +536,13 @@ object AdBlocker {
         val reqHost = normalizeHost(reqUri.host)
         if (reqHost.isEmpty()) return InterceptResult(false, null)
 
-        // Custom user blocklist always takes immediate priority (even across reloads before list rebuild).
-        if (matchesSet(reqHost, customBlockHosts)) {
-            return InterceptResult(true, emptyResponse(mimeForType(requestType(reqUri, request))))
-        }
-
-        // Skip blocking the top-level document navigation itself.
-        if (request.isForMainFrame) {
-            return InterceptResult(false, null)
-        }
-
         val type = requestType(reqUri, request)
-        val sourceUrl = pageUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            ?: if (normalizedPage.isNotEmpty()) "https://$normalizedPage/" else reqUri.toString()
+        if (matchesSet(reqHost, customBlockHosts)) {
+            return InterceptResult(true, blockedResponse(mimeForType(type)))
+        }
 
         val decision = lock.read {
-            engine?.checkNetworkRequest(reqUri.toString(), sourceUrl, type)
+            engine?.checkNetworkRequest(reqUrlStr, sourceUrl, type)
         }
 
         if (decision != null) {
@@ -394,17 +556,16 @@ object AdBlocker {
                 }
             }
             if (decision.matched) {
-                return InterceptResult(true, emptyResponse(mimeForType(type)))
+                return InterceptResult(true, blockedResponse(mimeForType(type)))
             }
             return InterceptResult(false, null)
         }
 
-        // Pre-engine fallback during the first few milliseconds before Rust finishes initial load.
         if (normalizedPage.isNotEmpty() && (reqHost == normalizedPage || reqHost.endsWith(".$normalizedPage"))) {
             return InterceptResult(false, null)
         }
         return if (matchesSet(reqHost, defaultBlockedHosts)) {
-            InterceptResult(true, emptyResponse(mimeForType(type)))
+            InterceptResult(true, blockedResponse(mimeForType(type)))
         } else {
             InterceptResult(false, null)
         }
