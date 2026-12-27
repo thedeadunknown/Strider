@@ -64,6 +64,9 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     var adBlockUpdating by mutableStateOf(false)
         private set
 
+    var activeDownloadPopup by mutableStateOf<Pair<String, Long>?>(null)
+        private set
+
     var uiState by mutableStateOf(loadInitialState())
         private set
 
@@ -778,7 +781,12 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         uiState = uiState.copy(downloads = next)
         store.saveDownloads(next)
         showNotice("Downloading $fileName")
+        activeDownloadPopup = item.id to System.currentTimeMillis()
         startDownloadJob(item)
+    }
+
+    fun dismissDownloadPopup() {
+        activeDownloadPopup = null
     }
 
     fun startDownloadFromUrl(rawUrl: String) {
@@ -840,6 +848,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resumeDownload(id: String) {
         val item = uiState.downloads.firstOrNull { it.id == id } ?: return
+        activeDownloadPopup = item.id to System.currentTimeMillis()
         startDownloadJob(item)
     }
 

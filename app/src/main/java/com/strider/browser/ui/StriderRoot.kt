@@ -23,8 +23,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,12 +40,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -75,6 +82,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +96,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,6 +116,9 @@ import androidx.webkit.WebViewFeature
 import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import com.strider.browser.data.AdBlocker
+import com.strider.browser.data.StriderDownloader
+import com.strider.browser.model.DownloadItem
+import com.strider.browser.model.DownloadStatus
 import com.strider.browser.model.TabState
 import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.ui.components.LiquidGlassPill
@@ -271,6 +284,36 @@ private fun StriderRoot(
         label = "searchMorph",
     )
 
+    // Aggregate download progress for the circular ring around the address bar Download icon.
+    val activeDownloads = state.downloads.filter {
+        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+    }
+    val isDownloading = activeDownloads.isNotEmpty()
+    val downloadProgress: Float? = if (!isDownloading) {
+        null
+    } else {
+        val known = activeDownloads.filter { it.totalBytes > 0L }
+        if (known.isNotEmpty()) {
+            val total = known.sumOf { it.totalBytes }.coerceAtLeast(1L)
+            val done = known.sumOf { it.downloadedBytes.coerceAtMost(it.totalBytes) }
+            (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+    }
+
+    // Auto-collapse download popup into the Download icon after 3 seconds.
+    val popupEvent = viewModel.activeDownloadPopup
+    LaunchedEffect(popupEvent) {
+        if (popupEvent != null) {
+            kotlinx.coroutines.delay(3000L)
+            viewModel.dismissDownloadPopup()
+        }
+    }
+    val popupDownloadItem = popupEvent?.let { (id, _) ->
+        state.downloads.firstOrNull { it.id == id }
+    }
+
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
     Box(
@@ -396,6 +439,8 @@ private fun StriderRoot(
                 blurIntensity = s.blurIntensity,
                 liquidGlassEnabled = s.liquidGlassEnabled,
                 adBlockEnabled = s.adBlockEnabled,
+                isDownloading = isDownloading,
+                downloadProgress = downloadProgress,
                 onBack = {
                     haptics.tap()
                     viewModel.goBack()
@@ -450,6 +495,8 @@ private fun StriderRoot(
                 blurIntensity = s.blurIntensity,
                 liquidGlassEnabled = s.liquidGlassEnabled,
                 adBlockEnabled = s.adBlockEnabled,
+                isDownloading = isDownloading,
+                downloadProgress = downloadProgress,
                 onBack = {
                     haptics.tap()
                     viewModel.goBack()
@@ -664,6 +711,47 @@ private fun StriderRoot(
             )
         }
 
+        // Slide-in Downloads popup above the address bar; stays 3s then collapses into the Download icon
+        AnimatedVisibility(
+            visible = popupDownloadItem != null && !downloadsOpen && !state.addressEditorOpen && !state.menuSheetOpen,
+            enter = slideInVertically(
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+            ) { it / 2 } + fadeIn(tween(150)) + scaleIn(
+                animationSpec = tween(180),
+                initialScale = 0.88f,
+                transformOrigin = TransformOrigin(0.92f, 1f),
+            ),
+            exit = scaleOut(
+                animationSpec = tween(320),
+                targetScale = 0.08f,
+                transformOrigin = TransformOrigin(0.92f, 1f),
+            ) + slideOutVertically(tween(320)) { it + 56 } + fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    start = 18.dp,
+                    end = 18.dp,
+                    bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 144.dp else 88.dp,
+                ),
+        ) {
+            popupDownloadItem?.let { item ->
+                DownloadStartedPopup(
+                    item = item,
+                    backdrop = navGlassBackdrop,
+                    isDark = isDark,
+                    blurEnabled = s.blurEnabled,
+                    blurIntensity = s.blurIntensity,
+                    liquidGlassEnabled = s.floatingBottomBar && s.liquidGlassEnabled,
+                    onClick = {
+                        haptics.tap()
+                        viewModel.dismissDownloadPopup()
+                        downloadsOpen = true
+                    },
+                )
+            }
+        }
+
         // Slide-in Downloads subpage (built-in downloader)
         AnimatedVisibility(
             visible = downloadsOpen,
@@ -854,6 +942,8 @@ private fun FloatingAddressPill(
     blurIntensity: Int,
     liquidGlassEnabled: Boolean,
     adBlockEnabled: Boolean,
+    isDownloading: Boolean = false,
+    downloadProgress: Float? = null,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -940,12 +1030,157 @@ private fun FloatingAddressPill(
             )
         }
         IconButton(onClick = onDownloads, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.FileDownload,
-                contentDescription = "Downloads",
-                tint = iconTint,
-                modifier = Modifier.size(18.dp),
+            DownloadIconWithProgress(
+                isDownloading = isDownloading,
+                progress = downloadProgress,
+                iconTint = iconTint,
             )
+        }
+    }
+}
+
+@Composable
+private fun DownloadIconWithProgress(
+    isDownloading: Boolean,
+    progress: Float?,
+    iconTint: Color,
+) {
+    val accent = colorScheme.primary
+    val animatedProgress by animateFloatAsState(
+        targetValue = (progress ?: 0f).coerceIn(0f, 1f),
+        animationSpec = tween(180),
+        label = "dlIconProgress",
+    )
+    val spinTransition = if (isDownloading && progress == null) {
+        rememberInfiniteTransition(label = "dlSpin")
+    } else null
+    val spinAngle = spinTransition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(950, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "dlSpinAngle",
+    )?.value ?: 0f
+
+    Box(
+        modifier = Modifier.size(30.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isDownloading) {
+            Canvas(modifier = Modifier.size(28.dp)) {
+                val stroke = Stroke(width = 2.3.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(
+                    color = iconTint.copy(alpha = 0.2f),
+                    style = stroke,
+                )
+                if (progress != null) {
+                    drawArc(
+                        color = accent,
+                        startAngle = -90f,
+                        sweepAngle = (360f * animatedProgress).coerceAtLeast(6f),
+                        useCenter = false,
+                        style = stroke,
+                    )
+                } else {
+                    drawArc(
+                        color = accent,
+                        startAngle = -90f + spinAngle,
+                        sweepAngle = 100f,
+                        useCenter = false,
+                        style = stroke,
+                    )
+                }
+            }
+        }
+        Icon(
+            imageVector = Icons.Rounded.FileDownload,
+            contentDescription = "Downloads",
+            tint = if (isDownloading) accent else iconTint,
+            modifier = Modifier.size(if (isDownloading) 15.dp else 18.dp),
+        )
+    }
+}
+
+@Composable
+private fun DownloadStartedPopup(
+    item: DownloadItem,
+    backdrop: com.kyant.backdrop.Backdrop?,
+    isDark: Boolean,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val fgTint = if (isDark) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
+    val subTint = if (isDark) Color(0xFFAEAEB2) else Color(0xFF636366)
+    val knownProgress = if (item.totalBytes > 0L) {
+        (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val pct = knownProgress?.let { (it * 100f).toInt() }
+    val statusLine = when (item.status) {
+        DownloadStatus.COMPLETED -> "Downloaded · ${StriderDownloader.formatBytes(item.downloadedBytes)}"
+        DownloadStatus.FAILED -> item.errorMessage.ifBlank { "Download failed" }
+        else -> buildString {
+            append(if (item.downloadedBytes > 0L) "Downloading · " else "Starting download…")
+            if (item.downloadedBytes > 0L) {
+                append(StriderDownloader.formatBytes(item.downloadedBytes))
+                if (item.totalBytes > 0L) {
+                    append(" / ")
+                    append(StriderDownloader.formatBytes(item.totalBytes))
+                }
+            }
+        }
+    }
+
+    LiquidGlassPill(
+        backdrop = backdrop,
+        isDark = isDark,
+        blurEnabled = blurEnabled,
+        blurIntensity = blurIntensity,
+        liquidGlassEnabled = liquidGlassEnabled,
+        height = 56.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Spacer(Modifier.width(4.dp))
+        DownloadIconWithProgress(
+            isDownloading = item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED,
+            progress = knownProgress,
+            iconTint = fgTint,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.fileName,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fgTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = statusLine,
+                fontSize = 11.5.sp,
+                color = subTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (pct != null && item.status != DownloadStatus.COMPLETED) {
+            Text(
+                text = "$pct%",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.primary,
+                modifier = Modifier.padding(start = 8.dp, end = 6.dp),
+            )
+        } else {
+            Spacer(Modifier.width(6.dp))
         }
     }
 }
