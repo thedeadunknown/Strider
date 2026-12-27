@@ -88,7 +88,9 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.core:core-ktx:1.18.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    // Pin pre-navigationevent activity-compose so PredictiveBackHandler uses OnBackPressedDispatcher directly
+    // (matches LastWave-Native 9f7a493, confirmed working on OxygenOS/ColorOS).
+    implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")

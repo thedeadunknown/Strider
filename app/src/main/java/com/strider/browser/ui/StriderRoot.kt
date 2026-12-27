@@ -6,8 +6,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
-import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -21,9 +19,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.window.BackEvent
-import android.window.OnBackAnimationCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -92,14 +87,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -144,6 +138,8 @@ import com.strider.browser.model.TabState
 import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.ui.components.LiquidGlassPill
 import com.strider.browser.ui.components.LocalPageBackdrop
+import com.strider.browser.ui.components.PredictiveBackScreen
+import com.strider.browser.ui.components.StriderPageMotion
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
 import com.strider.browser.ui.liquid.LiquidBottomTab
@@ -161,7 +157,6 @@ import com.strider.browser.ui.screens.ThemeScreen
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.ui.theme.StriderMiuixTheme
 import com.strider.browser.viewmodel.StriderViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -201,25 +196,7 @@ private data class PendingSslError(
     val handler: SslErrorHandler,
 )
 
-private enum class BackTarget {
-    CUSTOM_VIDEO,
-    PENDING_DOWNLOAD,
-    MENU,
-    ADDRESS_EDITOR,
-    FIND,
-    THEME,
-    SCRIPTS,
-    SETTINGS,
-    DOWNLOADS,
-    LIBRARY,
-    TABS,
-    WEB,
-    NONE,
-}
-
-private val OxygenEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private const val BackParallaxRatio = 0.24f
-private const val MaxPredictiveDragFraction = 0.92f
+private const val BackParallaxRatio = StriderPageMotion.ParallaxRatio
 
 @Composable
 private fun StriderRoot(
@@ -261,48 +238,77 @@ private fun StriderRoot(
     val settingsAnim = remember { Animatable(0f) }
     val themeAnim = remember { Animatable(0f) }
     val scriptsAnim = remember { Animatable(0f) }
-    // WebView back-slide progress (0f = resting, 1f = slid off right)
+    // Live predictive drag progress reported by each screen's PredictiveBackScreen (0f..1f)
+    var libraryDrag by remember { mutableFloatStateOf(0f) }
+    var downloadsDrag by remember { mutableFloatStateOf(0f) }
+    var settingsDrag by remember { mutableFloatStateOf(0f) }
+    var themeDrag by remember { mutableFloatStateOf(0f) }
+    var scriptsDrag by remember { mutableFloatStateOf(0f) }
+    var webDrag by remember { mutableFloatStateOf(0f) }
+    // Suppress duplicate exit slide when PredictiveBackScreen already animated the card offscreen
+    var librarySkipExit by remember { mutableStateOf(false) }
+    var downloadsSkipExit by remember { mutableStateOf(false) }
+    var settingsSkipExit by remember { mutableStateOf(false) }
+    var themeSkipExit by remember { mutableStateOf(false) }
+    var scriptsSkipExit by remember { mutableStateOf(false) }
+    var webSkipExit by remember { mutableStateOf(false) }
+    // WebView button/classic back-slide progress (0f = resting, 1f = slid off right)
     val webBackProgress = remember { Animatable(0f) }
     var webBackAnimating by remember { mutableStateOf(false) }
 
     LaunchedEffect(libraryOpen) {
-        val target = if (libraryOpen) 1f else 0f
-        if (libraryAnim.value != target) {
-            val remaining = kotlin.math.abs(target - libraryAnim.value).coerceIn(0.2f, 1f)
-            val baseMs = if (libraryOpen) 320 else 280
-            libraryAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        if (libraryOpen) {
+            librarySkipExit = false
+            libraryAnim.animateTo(1f, StriderPageMotion.pageSlideFloatSpec())
+        } else if (librarySkipExit) {
+            librarySkipExit = false
+            libraryAnim.snapTo(0f)
+        } else if (libraryAnim.value > 0f) {
+            libraryAnim.animateTo(0f, StriderPageMotion.pageSlideFloatSpec())
         }
     }
     LaunchedEffect(downloadsOpen) {
-        val target = if (downloadsOpen) 1f else 0f
-        if (downloadsAnim.value != target) {
-            val remaining = kotlin.math.abs(target - downloadsAnim.value).coerceIn(0.2f, 1f)
-            val baseMs = if (downloadsOpen) 320 else 280
-            downloadsAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        if (downloadsOpen) {
+            downloadsSkipExit = false
+            downloadsAnim.animateTo(1f, StriderPageMotion.pageSlideFloatSpec())
+        } else if (downloadsSkipExit) {
+            downloadsSkipExit = false
+            downloadsAnim.snapTo(0f)
+        } else if (downloadsAnim.value > 0f) {
+            downloadsAnim.animateTo(0f, StriderPageMotion.pageSlideFloatSpec())
         }
     }
     LaunchedEffect(settingsOpen) {
-        val target = if (settingsOpen) 1f else 0f
-        if (settingsAnim.value != target) {
-            val remaining = kotlin.math.abs(target - settingsAnim.value).coerceIn(0.2f, 1f)
-            val baseMs = if (settingsOpen) 320 else 280
-            settingsAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        if (settingsOpen) {
+            settingsSkipExit = false
+            settingsAnim.animateTo(1f, StriderPageMotion.pageSlideFloatSpec())
+        } else if (settingsSkipExit) {
+            settingsSkipExit = false
+            settingsAnim.snapTo(0f)
+        } else if (settingsAnim.value > 0f) {
+            settingsAnim.animateTo(0f, StriderPageMotion.pageSlideFloatSpec())
         }
     }
     LaunchedEffect(themeOpen) {
-        val target = if (themeOpen) 1f else 0f
-        if (themeAnim.value != target) {
-            val remaining = kotlin.math.abs(target - themeAnim.value).coerceIn(0.2f, 1f)
-            val baseMs = if (themeOpen) 320 else 280
-            themeAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        if (themeOpen) {
+            themeSkipExit = false
+            themeAnim.animateTo(1f, StriderPageMotion.pageSlideFloatSpec())
+        } else if (themeSkipExit) {
+            themeSkipExit = false
+            themeAnim.snapTo(0f)
+        } else if (themeAnim.value > 0f) {
+            themeAnim.animateTo(0f, StriderPageMotion.pageSlideFloatSpec())
         }
     }
     LaunchedEffect(scriptsOpen) {
-        val target = if (scriptsOpen) 1f else 0f
-        if (scriptsAnim.value != target) {
-            val remaining = kotlin.math.abs(target - scriptsAnim.value).coerceIn(0.2f, 1f)
-            val baseMs = if (scriptsOpen) 320 else 280
-            scriptsAnim.animateTo(target, tween((baseMs * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut))
+        if (scriptsOpen) {
+            scriptsSkipExit = false
+            scriptsAnim.animateTo(1f, StriderPageMotion.pageSlideFloatSpec())
+        } else if (scriptsSkipExit) {
+            scriptsSkipExit = false
+            scriptsAnim.snapTo(0f)
+        } else if (scriptsAnim.value > 0f) {
+            scriptsAnim.animateTo(0f, StriderPageMotion.pageSlideFloatSpec())
         }
     }
 
@@ -314,7 +320,7 @@ private fun StriderRoot(
                     val remaining = (1f - webBackProgress.value).coerceIn(0.2f, 1f)
                     webBackProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween((260 * remaining).toInt().coerceAtLeast(110), easing = OxygenEaseOut),
+                        animationSpec = StriderPageMotion.pageSlideFloatSpec((280 * remaining).toInt().coerceAtLeast(120)),
                     )
                     viewModel.goBack()
                     webBackProgress.snapTo(0f)
@@ -325,135 +331,28 @@ private fun StriderRoot(
         }
     }
 
-    fun resolveBackTarget(): BackTarget = when {
-        customVideoView != null -> BackTarget.CUSTOM_VIDEO
-        viewModel.pendingDownload != null -> BackTarget.PENDING_DOWNLOAD
-        state.menuSheetOpen -> BackTarget.MENU
-        state.addressEditorOpen -> BackTarget.ADDRESS_EDITOR
-        state.findState.active -> BackTarget.FIND
-        themeOpen -> BackTarget.THEME
-        scriptsOpen -> BackTarget.SCRIPTS
-        settingsOpen -> BackTarget.SETTINGS
-        downloadsOpen -> BackTarget.DOWNLOADS
-        libraryOpen -> BackTarget.LIBRARY
-        pagerState.currentPage != 0 -> BackTarget.TABS
-        !state.activeTab.isStartPage || (viewModel.activeWebView()?.canGoBack() == true) -> BackTarget.WEB
-        else -> BackTarget.NONE
+    val anySubpageOpen = libraryOpen || downloadsOpen || settingsOpen || themeOpen || scriptsOpen
+    val modalOverlayOpen = customVideoView != null ||
+        viewModel.pendingDownload != null ||
+        state.menuSheetOpen ||
+        state.addressEditorOpen ||
+        state.findState.active
+
+    // Modal & pager BackHandlers (strictly mutually exclusive with PredictiveBackScreen hosts below).
+    BackHandler(enabled = pagerState.currentPage != 0 && !anySubpageOpen && !modalOverlayOpen) {
+        scope.launch { pagerState.animateScrollToPage(0) }
     }
-
-    val canHandleBack = resolveBackTarget() != BackTarget.NONE
-
-    fun performBack(target: BackTarget) {
-        when (target) {
-            BackTarget.CUSTOM_VIDEO -> {
+    BackHandler(enabled = modalOverlayOpen) {
+        when {
+            customVideoView != null -> {
                 customVideoCallback?.onCustomViewHidden()
                 customVideoView = null
                 customVideoCallback = null
             }
-            BackTarget.PENDING_DOWNLOAD -> viewModel.cancelPendingDownload()
-            BackTarget.MENU -> viewModel.setMenuSheetOpen(false)
-            BackTarget.ADDRESS_EDITOR -> viewModel.setAddressEditorOpen(false)
-            BackTarget.FIND -> viewModel.closeFind()
-            BackTarget.THEME -> themeOpen = false
-            BackTarget.SCRIPTS -> scriptsOpen = false
-            BackTarget.SETTINGS -> settingsOpen = false
-            BackTarget.DOWNLOADS -> downloadsOpen = false
-            BackTarget.LIBRARY -> libraryOpen = false
-            BackTarget.TABS -> scope.launch { pagerState.animateScrollToPage(0) }
-            BackTarget.WEB -> triggerWebBack()
-            BackTarget.NONE -> Unit
-        }
-    }
-
-    fun pageAnimFor(target: BackTarget) = when (target) {
-        BackTarget.THEME -> themeAnim
-        BackTarget.SCRIPTS -> scriptsAnim
-        BackTarget.SETTINGS -> settingsAnim
-        BackTarget.DOWNLOADS -> downloadsAnim
-        BackTarget.LIBRARY -> libraryAnim
-        else -> null
-    }
-
-    val currentResolveTarget by rememberUpdatedState(::resolveBackTarget)
-    val currentPerformBack by rememberUpdatedState(::performBack)
-    val currentPredictiveEnabled by rememberUpdatedState(s.predictiveGestures)
-    val screenWidthPx = context.resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
-
-    // Use platform OnBackAnimationCallback directly on API 34+ (PRIORITY_OVERLAY) so nothing
-    // in navigationevent/Miuix can intercept or delay live onBackProgressed frames.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        val activity = context as? Activity
-        DisposableEffect(activity, canHandleBack) {
-            if (activity == null || !canHandleBack) {
-                return@DisposableEffect onDispose { }
-            }
-            val dispatcher = activity.onBackInvokedDispatcher
-            val callback = object : OnBackAnimationCallback {
-                private var activeTarget: BackTarget = BackTarget.NONE
-                private var livePredictive: Boolean = false
-                private var startTouchX: Float = Float.NaN
-
-                override fun onBackStarted(backEvent: BackEvent) {
-                    activeTarget = currentResolveTarget()
-                    livePredictive = currentPredictiveEnabled
-                    startTouchX = backEvent.touchX
-                    Log.d("StriderBack", "started target=$activeTarget live=$livePredictive touchX=$startTouchX")
-                }
-
-                override fun onBackProgressed(backEvent: BackEvent) {
-                    if (!livePredictive) return
-                    val rawProgress = backEvent.progress.coerceIn(0f, 1f)
-                    val touchProgress = if (!backEvent.touchX.isNaN() && !startTouchX.isNaN()) {
-                        (kotlin.math.abs(backEvent.touchX - startTouchX) / (screenWidthPx * 0.65f)).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    val drag = (maxOf(rawProgress, touchProgress) * MaxPredictiveDragFraction)
-                        .coerceIn(0f, MaxPredictiveDragFraction)
-                    val pageAnim = pageAnimFor(activeTarget)
-                    scope.launch(Dispatchers.Main.immediate) {
-                        if (pageAnim != null) {
-                            pageAnim.snapTo(1f - drag)
-                        } else if (activeTarget == BackTarget.WEB && !webBackAnimating) {
-                            webBackProgress.snapTo(drag)
-                        }
-                    }
-                }
-
-                override fun onBackInvoked() {
-                    val target = if (activeTarget != BackTarget.NONE) activeTarget else currentResolveTarget()
-                    Log.d("StriderBack", "invoked target=$target live=$livePredictive")
-                    activeTarget = BackTarget.NONE
-                    startTouchX = Float.NaN
-                    currentPerformBack(target)
-                }
-
-                override fun onBackCancelled() {
-                    val target = activeTarget
-                    Log.d("StriderBack", "cancelled target=$target live=$livePredictive")
-                    activeTarget = BackTarget.NONE
-                    startTouchX = Float.NaN
-                    if (!livePredictive) return
-                    val pageAnim = pageAnimFor(target)
-                    if (pageAnim != null) {
-                        scope.launch(Dispatchers.Main.immediate) {
-                            pageAnim.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
-                        }
-                    } else if (target == BackTarget.WEB && !webBackAnimating) {
-                        scope.launch(Dispatchers.Main.immediate) {
-                            webBackProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                        }
-                    }
-                }
-            }
-            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
-            onDispose {
-                runCatching { dispatcher.unregisterOnBackInvokedCallback(callback) }
-            }
-        }
-    } else {
-        BackHandler(enabled = canHandleBack) {
-            performBack(resolveBackTarget())
+            viewModel.pendingDownload != null -> viewModel.cancelPendingDownload()
+            state.menuSheetOpen -> viewModel.setMenuSheetOpen(false)
+            state.addressEditorOpen -> viewModel.setAddressEditorOpen(false)
+            state.findState.active -> viewModel.closeFind()
         }
     }
 
@@ -551,11 +450,11 @@ private fun StriderRoot(
             .background(outerBackdropBg),
     ) {
     val rootCover = maxOf(
-        libraryAnim.value,
-        downloadsAnim.value,
-        settingsAnim.value,
-        themeAnim.value,
-        scriptsAnim.value,
+        libraryAnim.value * (1f - libraryDrag),
+        downloadsAnim.value * (1f - downloadsDrag),
+        settingsAnim.value * (1f - settingsDrag),
+        themeAnim.value * (1f - themeDrag),
+        scriptsAnim.value * (1f - scriptsDrag),
     )
     Box(
         modifier = Modifier
@@ -610,8 +509,8 @@ private fun StriderRoot(
                                 topPadding = 0.dp,
                                 bottomPadding = bottomChromePad,
                             )
-                        } else if (webBackProgress.value > 0.001f) {
-                            val wp = webBackProgress.value
+                        } else if (maxOf(webBackProgress.value, webDrag) > 0.001f) {
+                            val wp = maxOf(webBackProgress.value, webDrag).coerceIn(0f, 1f)
                             if (viewModel.activeWebView()?.canGoBack() == true) {
                                 Box(
                                     modifier = Modifier
@@ -670,53 +569,71 @@ private fun StriderRoot(
         if (showAddressPillOnBrowse) {
             val activeTab = state.activeTab
             val wp = webBackProgress.value
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (wp > 0.001f) {
-                            translationX = size.width * wp
-                        }
-                    },
+            val webBackEnabled = !anySubpageOpen && !modalOverlayOpen && pagerState.currentPage == 0
+            PredictiveBackScreen(
+                enabled = webBackEnabled,
+                predictiveEnabled = s.predictiveGestures,
+                cardBackgroundColor = surfaceColor,
+                resetKey = "${activeTab.id}:${activeTab.url}",
+                onProgress = { p -> webDrag = p },
+                onPredictiveCommit = { webSkipExit = true },
+                onBack = {
+                    if (webSkipExit) {
+                        webSkipExit = false
+                        viewModel.goBack()
+                    } else {
+                        triggerWebBack()
+                    }
+                },
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = statusInset)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
-                        .kyantLayerBackdrop(webBackdrop),
+                        .graphicsLayer {
+                            if (wp > 0.001f) {
+                                translationX = size.width * wp
+                            }
+                        },
                 ) {
-                    key(activeTab.id) {
-                        BrowserWebView(
-                            tab = activeTab,
-                            viewModel = viewModel,
-                            onRequestFileChooser = onRequestFileChooser,
-                            onShowCustomView = { view, cb ->
-                                customVideoView = view
-                                customVideoCallback = cb
-                            },
-                            onHideCustomView = {
-                                customVideoView = null
-                                customVideoCallback = null
-                            },
-                            onSslError = { host, handler ->
-                                pendingSsl = PendingSslError(host, handler)
-                            },
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = statusInset)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
+                            .kyantLayerBackdrop(webBackdrop),
+                    ) {
+                        key(activeTab.id) {
+                            BrowserWebView(
+                                tab = activeTab,
+                                viewModel = viewModel,
+                                onRequestFileChooser = onRequestFileChooser,
+                                onShowCustomView = { view, cb ->
+                                    customVideoView = view
+                                    customVideoCallback = cb
+                                },
+                                onHideCustomView = {
+                                    customVideoView = null
+                                    customVideoCallback = null
+                                },
+                                onSslError = { host, handler ->
+                                    pendingSsl = PendingSslError(host, handler)
+                                },
+                            )
+                        }
+                        if (activeTab.isLoading && activeTab.progress in 1..99) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(activeTab.progress / 100f)
+                                    .height(2.5.dp)
+                                    .align(Alignment.TopStart)
+                                    .background(colorScheme.primary),
+                            )
+                        }
                     }
-                    if (activeTab.isLoading && activeTab.progress in 1..99) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(activeTab.progress / 100f)
-                                .height(2.5.dp)
-                                .align(Alignment.TopStart)
-                                .background(colorScheme.primary),
-                        )
+                    if (wp > 0.001f) {
+                        SlidingLeftEdgeShadow(isDark = isDark)
                     }
-                }
-                if (wp > 0.001f) {
-                    SlidingLeftEdgeShadow(isDark = isDark)
                 }
             }
         }
@@ -1014,18 +931,27 @@ private fun StriderRoot(
             openProgress = { libraryAnim.value },
             isDark = isDark,
         ) {
-            LibraryScreen(
-                state = state,
-                viewModel = viewModel,
-                initialSection = librarySection,
-                bottomPadding = navBarInset + 24.dp,
+            PredictiveBackScreen(
+                enabled = libraryOpen && !downloadsOpen && !settingsOpen && !themeOpen && !scriptsOpen && !modalOverlayOpen,
+                predictiveEnabled = s.predictiveGestures,
+                cardBackgroundColor = surfaceColor,
+                onProgress = { libraryDrag = it },
+                onPredictiveCommit = { librarySkipExit = true },
                 onBack = { libraryOpen = false },
-                onOpenUrl = { url ->
-                    libraryOpen = false
-                    viewModel.navigate(url)
-                    scope.launch { pagerState.animateScrollToPage(0) }
-                },
-            )
+            ) {
+                LibraryScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    initialSection = librarySection,
+                    bottomPadding = navBarInset + 24.dp,
+                    onBack = { libraryOpen = false },
+                    onOpenUrl = { url ->
+                        libraryOpen = false
+                        viewModel.navigate(url)
+                        scope.launch { pagerState.animateScrollToPage(0) }
+                    },
+                )
+            }
         }
 
         // Downloads popup: bursts out of Download icon for confirmation (Download/Cancel),
@@ -1103,31 +1029,58 @@ private fun StriderRoot(
             openProgress = { downloadsAnim.value },
             isDark = isDark,
         ) {
-            DownloadsScreen(
-                state = state,
-                viewModel = viewModel,
-                bottomPadding = navBarInset + 24.dp,
+            PredictiveBackScreen(
+                enabled = downloadsOpen && !settingsOpen && !themeOpen && !scriptsOpen && !modalOverlayOpen,
+                predictiveEnabled = s.predictiveGestures,
+                cardBackgroundColor = surfaceColor,
+                onProgress = { downloadsDrag = it },
+                onPredictiveCommit = { downloadsSkipExit = true },
                 onBack = { downloadsOpen = false },
-            )
+            ) {
+                DownloadsScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    bottomPadding = navBarInset + 24.dp,
+                    onBack = { downloadsOpen = false },
+                )
+            }
         }
 
         // Slide-in Settings subpage (opened from Menu sheet)
         PredictiveSlidePage(
             visible = settingsOpen || settingsAnim.value > 0.001f,
             openProgress = { settingsAnim.value },
-            coveredProgress = { if (settingsOpen) maxOf(themeAnim.value, scriptsAnim.value) else 0f },
+            coveredProgress = {
+                if (settingsOpen) {
+                    maxOf(
+                        themeAnim.value * (1f - themeDrag),
+                        scriptsAnim.value * (1f - scriptsDrag),
+                    )
+                } else {
+                    0f
+                }
+            },
             isDark = isDark,
         ) {
-            SettingsScreen(
-                state = state,
-                viewModel = viewModel,
-                bottomPadding = navBarInset + 24.dp,
+            PredictiveBackScreen(
+                enabled = settingsOpen && !themeOpen && !scriptsOpen && !modalOverlayOpen,
+                predictiveEnabled = s.predictiveGestures,
+                cardBackgroundColor = surfaceColor,
+                onProgress = { settingsDrag = it },
+                onPredictiveCommit = { settingsSkipExit = true },
                 onBack = { settingsOpen = false },
-                onOpenTheme = { themeOpen = true },
-                onOpenScripts = { scriptsOpen = true },
-                onExportBackup = onExportBackup,
-                onImportBackup = onImportBackup,
-            )
+            ) {
+                SettingsScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    bottomPadding = navBarInset + 24.dp,
+                    onBack = { settingsOpen = false },
+                    onOpenTheme = { themeOpen = true },
+                    onOpenScripts = { scriptsOpen = true },
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                )
+            }
         }
 
         // Slide-in Theme subpage (exact TrueColorOS animation)
@@ -1136,11 +1089,20 @@ private fun StriderRoot(
             openProgress = { themeAnim.value },
             isDark = isDark,
         ) {
-            ThemeScreen(
-                settings = s,
-                viewModel = viewModel,
+            PredictiveBackScreen(
+                enabled = themeOpen && !scriptsOpen && !modalOverlayOpen,
+                predictiveEnabled = s.predictiveGestures,
+                cardBackgroundColor = surfaceColor,
+                onProgress = { themeDrag = it },
+                onPredictiveCommit = { themeSkipExit = true },
                 onBack = { themeOpen = false },
-            )
+            ) {
+                ThemeScreen(
+                    settings = s,
+                    viewModel = viewModel,
+                    onBack = { themeOpen = false },
+                )
+            }
         }
 
         // Slide-in Scripts & CSS subpage
@@ -1149,11 +1111,20 @@ private fun StriderRoot(
             openProgress = { scriptsAnim.value },
             isDark = isDark,
         ) {
-            ScriptsScreen(
-                scripts = state.scripts,
-                viewModel = viewModel,
+            PredictiveBackScreen(
+                enabled = scriptsOpen && !modalOverlayOpen,
+                predictiveEnabled = s.predictiveGestures,
+                cardBackgroundColor = surfaceColor,
+                onProgress = { scriptsDrag = it },
+                onPredictiveCommit = { scriptsSkipExit = true },
                 onBack = { scriptsOpen = false },
-            )
+            ) {
+                ScriptsScreen(
+                    scripts = state.scripts,
+                    viewModel = viewModel,
+                    onBack = { scriptsOpen = false },
+                )
+            }
         }
 
         // Safari-style bottom floating search bar (morphs smoothly from the bottom-left Search icon)
