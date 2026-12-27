@@ -91,6 +91,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -458,12 +459,26 @@ private fun StriderRoot(
             )
         }
 
-        // Exact Miuix GlassDropdownPopup matching Settings & Theme dropdowns (morphs from Menu circle)
+        // Exact Miuix GlassDropdownPopup anchored cleanly above bottom nav bar (and bottom address pill if shown)
         if (!menuAnchorBounds.isEmpty) {
+            val density = LocalDensity.current
+            val popupAnchorBounds = remember(menuAnchorBounds, showAddressPillOnBrowse, s.toolbarPosition, barsVisible, density) {
+                val gapPx = with(density) { 10.dp.toPx() }
+                val addressClearPx = with(density) {
+                    if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 64.dp.toPx() else 0f
+                }
+                val bottomY = (menuAnchorBounds.top - gapPx - addressClearPx).coerceAtLeast(1f)
+                Rect(
+                    left = menuAnchorBounds.left,
+                    top = (bottomY - menuAnchorBounds.height).coerceAtLeast(0f),
+                    right = menuAnchorBounds.right,
+                    bottom = bottomY,
+                )
+            }
             BrowserMenuSheet(
                 state = state,
                 viewModel = viewModel,
-                anchorBounds = menuAnchorBounds,
+                anchorBounds = popupAnchorBounds,
                 backdrop = activeMiuixBackdrop,
                 onDismiss = { viewModel.setMenuSheetOpen(false) },
                 onOpenBookmarks = {

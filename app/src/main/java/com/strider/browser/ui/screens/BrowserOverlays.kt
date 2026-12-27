@@ -505,20 +505,20 @@ fun BoxScope.BrowserMenuSheet(
         sizing = GlassPopupSizing(
             minWidth = 248.dp,
             maxWidth = 264.dp,
-            maxHeight = 620.dp,
+            maxHeight = 640.dp,
             safeMargin = 16.dp,
         ),
         visuals = GlassPopupDefaults.visuals(
             containerColor = colorScheme.surfaceContainer,
         ),
         cornerRadius = 28.dp,
-        contentPadding = PaddingValues(top = 6.dp, bottom = 10.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 8.dp),
     ) {
         // Top 4-icon action bar: Forward | Bookmark | Downloads | Reload
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -528,7 +528,7 @@ fun BoxScope.BrowserMenuSheet(
                         viewModel.goForward()
                     },
                     enabled = tab.canGoForward,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowBackIosNew,
@@ -548,24 +548,24 @@ fun BoxScope.BrowserMenuSheet(
                             viewModel.showNotice("Open a website to bookmark")
                         }
                     },
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = if (bookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         contentDescription = if (bookmarked) "Remove bookmark" else "Add bookmark",
                         tint = if (bookmarked) colorScheme.primary else fgTint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
                 IconButton(
                     onClick = openDownloads,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.FileDownload,
                         contentDescription = "Downloads",
                         tint = fgTint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
                 IconButton(
@@ -574,13 +574,13 @@ fun BoxScope.BrowserMenuSheet(
                         viewModel.reloadOrStop()
                         onDismiss()
                     },
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = if (tab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                         contentDescription = if (tab.isLoading) "Stop" else "Reload",
                         tint = fgTint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }
@@ -588,7 +588,7 @@ fun BoxScope.BrowserMenuSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 3.dp)
                     .height(0.5.dp)
                     .background(dividerColor),
             )
@@ -600,14 +600,14 @@ fun BoxScope.BrowserMenuSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(onClick = item.onClick)
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 18.dp, vertical = 9.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = tint,
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(16.dp))
                     Text(
