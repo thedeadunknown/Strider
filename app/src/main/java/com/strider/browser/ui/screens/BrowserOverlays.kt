@@ -522,6 +522,7 @@ fun BoxScope.BrowserMenuSheet(
     onDismiss: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onOpenScripts: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTheme: () -> Unit,
@@ -537,12 +538,7 @@ fun BoxScope.BrowserMenuSheet(
     val openDownloads = {
         haptics.tap()
         onDismiss()
-        runCatching {
-            ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-        }.onFailure {
-            viewModel.showNotice("No downloads app found", isError = true)
-        }
-        Unit
+        onOpenDownloads()
     }
 
     val rows = listOf(

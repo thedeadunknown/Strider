@@ -2,7 +2,6 @@ package com.strider.browser.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.DownloadManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -117,6 +116,7 @@ import com.strider.browser.ui.liquid.LiquidBottomTab
 import com.strider.browser.ui.liquid.LiquidBottomTabs
 import com.strider.browser.ui.screens.AddressEditorOverlay
 import com.strider.browser.ui.screens.BrowserMenuSheet
+import com.strider.browser.ui.screens.DownloadsScreen
 import com.strider.browser.ui.screens.FindInPageBar
 import com.strider.browser.ui.screens.LibraryScreen
 import com.strider.browser.ui.screens.ScriptsScreen
@@ -188,6 +188,7 @@ private fun StriderRoot(
 
     var libraryOpen by rememberSaveable { mutableStateOf(false) }
     var librarySection by rememberSaveable { mutableStateOf(0) }
+    var downloadsOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var themeOpen by rememberSaveable { mutableStateOf(false) }
     var scriptsOpen by rememberSaveable { mutableStateOf(false) }
@@ -196,12 +197,7 @@ private fun StriderRoot(
     var pendingSsl by remember { mutableStateOf<PendingSslError?>(null) }
 
     val openDownloads = {
-        runCatching {
-            context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-        }.onFailure {
-            viewModel.showNotice("No downloads app found", isError = true)
-        }
-        Unit
+        downloadsOpen = true
     }
     val canHandleBack = customVideoView != null ||
         state.menuSheetOpen ||
@@ -210,6 +206,7 @@ private fun StriderRoot(
         themeOpen ||
         scriptsOpen ||
         settingsOpen ||
+        downloadsOpen ||
         libraryOpen ||
         pagerState.currentPage != 0 ||
         !state.activeTab.isStartPage ||
@@ -228,6 +225,7 @@ private fun StriderRoot(
             themeOpen -> themeOpen = false
             scriptsOpen -> scriptsOpen = false
             settingsOpen -> settingsOpen = false
+            downloadsOpen -> downloadsOpen = false
             libraryOpen -> libraryOpen = false
             pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
             else -> viewModel.goBack()
@@ -527,6 +525,7 @@ private fun StriderRoot(
                     librarySection = 1
                     libraryOpen = true
                 },
+                onOpenDownloads = { downloadsOpen = true },
                 onOpenScripts = { scriptsOpen = true },
                 onOpenSettings = { settingsOpen = true },
                 onOpenTheme = { themeOpen = true },
@@ -662,6 +661,20 @@ private fun StriderRoot(
                     viewModel.navigate(url)
                     scope.launch { pagerState.animateScrollToPage(0) }
                 },
+            )
+        }
+
+        // Slide-in Downloads subpage (built-in downloader)
+        AnimatedVisibility(
+            visible = downloadsOpen,
+            enter = slideInHorizontally(animationSpec = tween(260)) { it },
+            exit = slideOutHorizontally(animationSpec = tween(240)) { it },
+        ) {
+            DownloadsScreen(
+                state = state,
+                viewModel = viewModel,
+                bottomPadding = navBarInset + 24.dp,
+                onBack = { downloadsOpen = false },
             )
         }
 
@@ -1002,7 +1015,7 @@ private fun BrowserWebView(
                         if (registered.isFailure) { /* fallback runs in onPageStarted */ }
                     }
                     setDownloadListener { url, ua, cd, mime, _ ->
-                        viewModel.enqueueDownload(url, ua, cd, mime)
+                        viewModel.enqueueDownload(url, ua, cd, mime, referer = this.url.orEmpty())
                     }
                     setFindListener { activeOrdinal, numberOfMatches, _ ->
                         viewModel.onFindMatches(activeOrdinal, numberOfMatches)

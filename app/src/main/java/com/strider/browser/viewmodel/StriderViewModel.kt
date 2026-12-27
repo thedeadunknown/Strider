@@ -1,7 +1,6 @@
 package com.strider.browser.viewmodel
 
 import android.app.Application
-import android.app.DownloadManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,14 +21,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import com.strider.browser.data.AdBlocker
+import com.strider.browser.data.StriderDownloader
 import com.strider.browser.data.StriderStore
 import com.strider.browser.model.Bookmark
 import com.strider.browser.model.BrowserSettings
 import com.strider.browser.model.BrowserUiState
+import com.strider.browser.model.DownloadItem
+import com.strider.browser.model.DownloadStatus
 import com.strider.browser.model.FindState
 import com.strider.browser.model.HistoryItem
 import com.strider.browser.model.Notice
@@ -48,6 +51,7 @@ import java.nio.charset.StandardCharsets
 class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val store = StriderStore(app)
     private val webViews = mutableMapOf<String, WebView>()
+    private val downloadJobs = mutableMapOf<String, Job>()
     private val previewDir = File(app.cacheDir, "tab_thumbs").apply { mkdirs() }
     private val tabPreviews = mutableMapOf<String, ImageBitmap>()
 
@@ -164,6 +168,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             history = store.loadHistory(),
             shortcuts = store.loadShortcuts(),
             scripts = store.loadScripts(),
+            downloads = store.loadDownloads(),
         )
     }
 
@@ -751,25 +756,144 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         userAgent: String,
         contentDisposition: String,
         mimeType: String,
+        referer: String = "",
     ) {
-        val ctx = getApplication<Application>()
-        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-        runCatching {
-            val req = DownloadManager.Request(Uri.parse(url)).apply {
-                setMimeType(mimeType)
-                addRequestHeader("User-Agent", userAgent)
-                CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
-                setTitle(fileName)
-                setDescription("Downloading via Strider")
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            }
-            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(req)
-            showNotice("Downloading $fileName")
-        }.onFailure {
-            showNotice("Download failed: ${it.localizedMessage}", isError = true)
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            showNotice("Blob downloads are not supported yet", isError = true)
+            return
         }
+        val fileName = StriderDownloader.guessFileName(url, contentDisposition, mimeType)
+        val resolvedMime = StriderDownloader.resolveMimeType(fileName, mimeType)
+        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
+        val item = DownloadItem(
+            url = url,
+            fileName = fileName,
+            mimeType = resolvedMime,
+            userAgent = userAgent,
+            cookie = cookie,
+            referer = referer,
+            status = DownloadStatus.QUEUED,
+        )
+        val next = listOf(item) + uiState.downloads
+        uiState = uiState.copy(downloads = next)
+        store.saveDownloads(next)
+        showNotice("Downloading $fileName")
+        startDownloadJob(item)
+    }
+
+    fun startDownloadFromUrl(rawUrl: String) {
+        val trimmed = rawUrl.trim()
+        val normalized = when {
+            trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true) ||
+                trimmed.startsWith("data:", ignoreCase = true) -> trimmed
+            else -> "https://$trimmed"
+        }
+        val ua = activeWebView()?.settings?.userAgentString.orEmpty()
+        enqueueDownload(normalized, ua, "", "")
+    }
+
+    private fun startDownloadJob(item: DownloadItem) {
+        downloadJobs[item.id]?.cancel()
+        updateDownloadItem(item.id, persist = true) {
+            it.copy(status = DownloadStatus.DOWNLOADING, speedBytesPerSec = 0L, errorMessage = "")
+        }
+        val appCtx = getApplication<Application>()
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            val result = StriderDownloader.download(
+                context = appCtx,
+                item = item,
+                onProgress = { downloaded, total, speed, mime, name ->
+                    launch(Dispatchers.Main) {
+                        updateDownloadItem(item.id, persist = false) { current ->
+                            if (current.status != DownloadStatus.DOWNLOADING) current
+                            else current.copy(
+                                fileName = name,
+                                mimeType = mime,
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                                speedBytesPerSec = speed,
+                            )
+                        }
+                    }
+                },
+            )
+            launch(Dispatchers.Main) {
+                downloadJobs.remove(item.id)
+                updateDownloadItem(item.id, persist = true) { result }
+                if (result.status == DownloadStatus.COMPLETED) {
+                    showNotice("Downloaded ${result.fileName}")
+                } else if (result.status == DownloadStatus.FAILED) {
+                    showNotice("Download failed: ${result.errorMessage}", isError = true)
+                }
+            }
+        }
+        downloadJobs[item.id] = job
+    }
+
+    fun pauseDownload(id: String) {
+        downloadJobs.remove(id)?.cancel()
+        updateDownloadItem(id, persist = true) {
+            it.copy(status = DownloadStatus.PAUSED, speedBytesPerSec = 0L)
+        }
+    }
+
+    fun resumeDownload(id: String) {
+        val item = uiState.downloads.firstOrNull { it.id == id } ?: return
+        startDownloadJob(item)
+    }
+
+    fun cancelDownload(id: String) {
+        downloadJobs.remove(id)?.cancel()
+        StriderDownloader.deletePartial(getApplication(), id)
+        updateDownloadItem(id, persist = true) {
+            it.copy(status = DownloadStatus.CANCELLED, speedBytesPerSec = 0L)
+        }
+    }
+
+    fun deleteDownload(id: String, deleteFile: Boolean) {
+        downloadJobs.remove(id)?.cancel()
+        val target = uiState.downloads.firstOrNull { it.id == id }
+        StriderDownloader.deletePartial(getApplication(), id)
+        if (deleteFile && target != null) {
+            StriderDownloader.deleteMediaEntry(getApplication(), target.uriString)
+        }
+        val next = uiState.downloads.filterNot { it.id == id }
+        uiState = uiState.copy(downloads = next)
+        store.saveDownloads(next)
+    }
+
+    fun clearFinishedDownloads() {
+        val appCtx = getApplication<Application>()
+        val remaining = uiState.downloads.filter { item ->
+            val keep = item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED
+            if (!keep) StriderDownloader.deletePartial(appCtx, item.id)
+            keep
+        }
+        uiState = uiState.copy(downloads = remaining)
+        store.saveDownloads(remaining)
+    }
+
+    fun openDownload(item: DownloadItem) {
+        if (!StriderDownloader.openFile(getApplication(), item)) {
+            showNotice("No app available to open ${item.fileName}", isError = true)
+        }
+    }
+
+    fun shareDownload(item: DownloadItem) {
+        if (!StriderDownloader.shareFile(getApplication(), item)) {
+            showNotice("Could not share ${item.fileName}", isError = true)
+        }
+    }
+
+    private fun updateDownloadItem(
+        id: String,
+        persist: Boolean,
+        transform: (DownloadItem) -> DownloadItem,
+    ) {
+        val next = uiState.downloads.map { if (it.id == id) transform(it) else it }
+        uiState = uiState.copy(downloads = next)
+        if (persist) store.saveDownloads(next)
     }
 
     // ---- Backup & restore ----
@@ -817,6 +941,8 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         persistStats()
+        downloadJobs.values.forEach { it.cancel() }
+        downloadJobs.clear()
         webViews.values.forEach { it.destroy() }
         webViews.clear()
         super.onCleared()

@@ -60,6 +60,32 @@ enum class ScriptType(val label: String) {
     JS("JavaScript"),
 }
 
+enum class DownloadStatus(val label: String) {
+    QUEUED("Queued"),
+    DOWNLOADING("Downloading"),
+    PAUSED("Paused"),
+    COMPLETED("Completed"),
+    FAILED("Failed"),
+    CANCELLED("Cancelled"),
+}
+
+data class DownloadItem(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val fileName: String,
+    val mimeType: String = "application/octet-stream",
+    val userAgent: String = "",
+    val cookie: String = "",
+    val referer: String = "",
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L,
+    val speedBytesPerSec: Long = 0L,
+    val status: DownloadStatus = DownloadStatus.QUEUED,
+    val uriString: String = "",
+    val errorMessage: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 data class Bookmark(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -167,6 +193,7 @@ data class BrowserUiState(
     val history: List<HistoryItem> = emptyList(),
     val shortcuts: List<Shortcut> = emptyList(),
     val scripts: List<UserScript> = emptyList(),
+    val downloads: List<DownloadItem> = emptyList(),
     val findState: FindState = FindState(),
     val addressEditorOpen: Boolean = false,
     val menuSheetOpen: Boolean = false,

@@ -4,6 +4,8 @@ import android.content.Context
 import com.strider.browser.model.Bookmark
 import com.strider.browser.model.BrowserSettings
 import com.strider.browser.model.DefaultShortcuts
+import com.strider.browser.model.DownloadItem
+import com.strider.browser.model.DownloadStatus
 import com.strider.browser.model.HistoryItem
 import com.strider.browser.model.ScriptType
 import com.strider.browser.model.SearchEngine
@@ -65,6 +67,15 @@ class StriderStore(context: Context) {
 
     fun saveScripts(items: List<UserScript>) {
         prefs.edit().putString(KEY_SCRIPTS, scriptsToJson(items).toString()).apply()
+    }
+
+    fun loadDownloads(): List<DownloadItem> {
+        val raw = prefs.getString(KEY_DOWNLOADS, null) ?: return emptyList()
+        return runCatching { parseDownloads(JSONArray(raw)) }.getOrDefault(emptyList())
+    }
+
+    fun saveDownloads(items: List<DownloadItem>) {
+        prefs.edit().putString(KEY_DOWNLOADS, downloadsToJson(items.take(MAX_DOWNLOADS)).toString()).apply()
     }
 
     data class SavedTabs(
@@ -345,6 +356,60 @@ class StriderStore(context: Context) {
         }
     }
 
+    private fun downloadsToJson(items: List<DownloadItem>): JSONArray = JSONArray().apply {
+        items.forEach { d ->
+            put(
+                JSONObject().apply {
+                    put("id", d.id)
+                    put("url", d.url)
+                    put("fileName", d.fileName)
+                    put("mimeType", d.mimeType)
+                    put("userAgent", d.userAgent)
+                    put("cookie", d.cookie)
+                    put("referer", d.referer)
+                    put("downloadedBytes", d.downloadedBytes)
+                    put("totalBytes", d.totalBytes)
+                    put("status", d.status.name)
+                    put("uriString", d.uriString)
+                    put("errorMessage", d.errorMessage)
+                    put("createdAt", d.createdAt)
+                },
+            )
+        }
+    }
+
+    private fun parseDownloads(arr: JSONArray): List<DownloadItem> = buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("url")
+            val fileName = o.optString("fileName")
+            if (url.isBlank() || fileName.isBlank()) continue
+            val rawStatus = o.optString("status").toEnum(DownloadStatus.FAILED)
+            val safeStatus = if (rawStatus == DownloadStatus.DOWNLOADING || rawStatus == DownloadStatus.QUEUED) {
+                DownloadStatus.PAUSED
+            } else {
+                rawStatus
+            }
+            add(
+                DownloadItem(
+                    id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                    url = url,
+                    fileName = fileName,
+                    mimeType = o.optString("mimeType", "application/octet-stream"),
+                    userAgent = o.optString("userAgent", ""),
+                    cookie = o.optString("cookie", ""),
+                    referer = o.optString("referer", ""),
+                    downloadedBytes = o.optLong("downloadedBytes", 0L),
+                    totalBytes = o.optLong("totalBytes", -1L),
+                    status = safeStatus,
+                    uriString = o.optString("uriString", ""),
+                    errorMessage = o.optString("errorMessage", ""),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                ),
+            )
+        }
+    }
+
     private fun JSONArray?.toStringSet(): Set<String> {
         if (this == null) return emptySet()
         return buildSet {
@@ -365,6 +430,8 @@ class StriderStore(context: Context) {
         private const val KEY_SHORTCUTS = "shortcuts_json"
         private const val KEY_SCRIPTS = "scripts_json"
         private const val KEY_SAVED_TABS = "saved_tabs_json"
+        private const val KEY_DOWNLOADS = "downloads_json"
         private const val MAX_HISTORY = 300
+        private const val MAX_DOWNLOADS = 200
     }
 }
