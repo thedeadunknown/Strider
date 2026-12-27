@@ -4,11 +4,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -86,7 +83,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -237,8 +233,8 @@ private fun StriderRoot(
     val menuProgress by animateFloatAsState(
         targetValue = if (state.menuSheetOpen) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.86f,
-            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = 0.88f,
+            stiffness = Spring.StiffnessMedium,
         ),
         label = "menuProgress",
     )
@@ -250,7 +246,7 @@ private fun StriderRoot(
             .fillMaxSize()
             .background(if (isDark) Color.Black else Color(0xFFE5E5EA)),
     ) {
-        // Scaled + GPU-blurred background depth wrapper (animates smoothly on Menu open/close)
+        // Scaled background depth wrapper (dim + scale only — no background blur)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -262,16 +258,6 @@ private fun StriderRoot(
                         scaleY = scale
                         shape = RoundedCornerShape((24f * p).dp)
                         clip = true
-                        if (s.blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val blurPx = (18f * p).dp.toPx()
-                            if (blurPx > 0.5f) {
-                                renderEffect = RenderEffect.createBlurEffect(
-                                    blurPx,
-                                    blurPx,
-                                    Shader.TileMode.CLAMP,
-                                ).asComposeRenderEffect()
-                            }
-                        }
                     }
                 }
                 .background(surfaceColor),
@@ -448,22 +434,17 @@ private fun StriderRoot(
             )
         }
 
-        // Close scaled + blurred background depth wrapper before Menu popup & floating nav bar
+        // Close scaled background depth wrapper before Menu popup & floating nav bar
         }
 
-        // Right-anchored Kyant0 liquid glass Menu popup (springs out of the bottom-right Menu circle)
-        AnimatedVisibility(
-            visible = state.menuSheetOpen,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
-        ) {
+        // Right-anchored frosted-blur Menu popup (stays mounted until close spring settles)
+        if (state.menuSheetOpen || menuProgress > 0.01f) {
             BrowserMenuSheet(
                 state = state,
                 viewModel = viewModel,
                 backdrop = activeGlassBackdrop,
                 blurEnabled = s.blurEnabled,
                 blurIntensity = s.blurIntensity,
-                liquidGlassEnabled = s.liquidGlassEnabled,
                 menuProgress = menuProgress,
                 onDismiss = { viewModel.setMenuSheetOpen(false) },
                 onOpenBookmarks = {

@@ -78,7 +78,6 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
@@ -356,8 +355,8 @@ private data class MenuRowItem(
 )
 
 /**
- * Right-anchored popup menu using the EXACT same Kyant0 Liquid Glass rendering pipeline
- * (vibrancy, blur, lens refraction, specular Highlight, Shadow) as the floating nav bar.
+ * Right-anchored frosted-blur popup menu anchored above the bottom-right Menu button.
+ * Uses clean blur (no liquid lens refraction) for fast, crisp opening and closing.
  */
 @Composable
 fun BrowserMenuSheet(
@@ -366,7 +365,6 @@ fun BrowserMenuSheet(
     backdrop: Backdrop?,
     blurEnabled: Boolean,
     blurIntensity: Int,
-    liquidGlassEnabled: Boolean,
     menuProgress: Float = 1f,
     onDismiss: () -> Unit,
     onOpenBookmarks: () -> Unit,
@@ -381,12 +379,11 @@ fun BrowserMenuSheet(
     val isLightTheme = !isDark
     val tab = state.activeTab
     val bookmarked = viewModel.isBookmarked(tab.url)
-    val blurRadius = (blurIntensity * 5f / 9f).coerceAtLeast(1f)
+    val blurRadius = (blurIntensity * 2.5f).coerceIn(10f, 24f)
     val containerColor = when {
-        backdrop == null -> if (isLightTheme) Color(0xFFF6F6F8).copy(alpha = 0.92f) else Color(0xFF1A1A1E).copy(alpha = 0.92f)
-        !blurEnabled -> if (isLightTheme) Color(0xFFFFFFFF) else Color(0xFF1C1C1E)
-        isLightTheme -> Color(0xFFFAFAFA).copy(alpha = 0.62f)
-        else -> Color(0xFF141416).copy(alpha = 0.64f)
+        backdrop == null || !blurEnabled -> if (isLightTheme) Color(0xFFFFFFFF) else Color(0xFF1C1C1E)
+        isLightTheme -> Color(0xFFF6F6F8).copy(alpha = 0.78f)
+        else -> Color(0xFF18181B).copy(alpha = 0.80f)
     }
     val fgTint = if (isLightTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
     val dividerColor = if (isLightTheme) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.12f)
@@ -511,27 +508,19 @@ fun BrowserMenuSheet(
         ),
     )
 
-    val panelModifier = if (backdrop != null) {
+    val panelModifier = if (backdrop != null && blurEnabled) {
         Modifier.drawBackdrop(
             backdrop = backdrop,
             shape = { RoundedRectangle(28.dp) },
             effects = {
-                if (blurEnabled) {
-                    vibrancy()
-                    blur(blurRadius.dp.toPx())
-                }
-                if (liquidGlassEnabled) {
-                    lens(20f.dp.toPx(), 24f.dp.toPx())
-                }
+                vibrancy()
+                blur(blurRadius.dp.toPx())
             },
-            highlight = {
-                if (liquidGlassEnabled) Highlight.Default
-                else Highlight.Default.copy(alpha = 0.25f)
-            },
+            highlight = { Highlight.Default.copy(alpha = 0.14f) },
             shadow = {
                 Shadow(
-                    radius = 22.dp,
-                    color = Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.48f),
+                    radius = 20.dp,
+                    color = Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.45f),
                 )
             },
             onDrawSurface = { drawRect(containerColor) },
@@ -543,32 +532,33 @@ fun BrowserMenuSheet(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Subtle tap-to-dismiss scrim (leaves bottom nav bar crisp underneath)
+        // Dimmed backdrop (scales + dims background, no background blur)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (isLightTheme) 0.14f else 0.30f) * menuProgress.coerceIn(0f, 1f)))
+                .background(Color.Black.copy(alpha = (if (isLightTheme) 0.22f else 0.40f) * menuProgress.coerceIn(0f, 1f)))
                 .clickable(
+                    enabled = state.menuSheetOpen,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss,
                 ),
         )
 
-        // Anchored right above the Menu circle button with spring scale anchored at the button
+        // Anchored right above the Menu circle button with crisp corner pop-out animation
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 16.dp, bottom = 88.dp)
                 .graphicsLayer {
-                    val p = menuProgress.coerceIn(0f, 1.05f)
+                    val p = menuProgress.coerceIn(0f, 1.03f)
                     val s = 0.65f + 0.35f * p
                     scaleX = s
                     scaleY = s
                     alpha = p.coerceIn(0f, 1f)
-                    translationY = (1f - p) * 28.dp.toPx()
-                    transformOrigin = TransformOrigin(0.88f, 1f)
+                    translationY = (1f - p) * 10.dp.toPx()
+                    transformOrigin = TransformOrigin(0.92f, 1f)
                 }
                 .width(260.dp)
                 .then(panelModifier)
