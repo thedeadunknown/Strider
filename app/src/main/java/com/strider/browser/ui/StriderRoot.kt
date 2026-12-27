@@ -103,7 +103,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -270,6 +272,8 @@ private fun StriderRoot(
     val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
     val activeMiuixBackdrop = if (showAddressPillOnBrowse) webMiuixBackdrop else pageBackdrop
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
+    var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
+    var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
     val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
     val overlayActive = state.menuSheetOpen || state.addressEditorOpen
@@ -313,6 +317,16 @@ private fun StriderRoot(
     val popupDownloadItem = popupEvent?.let { (id, _) ->
         state.downloads.firstOrNull { it.id == id }
     }
+    var lastPopupDownloadItem by remember { mutableStateOf<DownloadItem?>(null) }
+    if (popupDownloadItem != null) {
+        lastPopupDownloadItem = popupDownloadItem
+    }
+    val downloadPopupVisible = popupDownloadItem != null && !downloadsOpen && !state.addressEditorOpen && !state.menuSheetOpen
+    val downloadPopupProgress by animateFloatAsState(
+        targetValue = if (downloadPopupVisible) 1f else 0f,
+        animationSpec = GlassMotion.arcBounds(downloadPopupVisible),
+        label = "dlPopupMorph",
+    )
 
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -441,6 +455,9 @@ private fun StriderRoot(
                 adBlockEnabled = s.adBlockEnabled,
                 isDownloading = isDownloading,
                 downloadProgress = downloadProgress,
+                onDownloadIconBounds = { bounds ->
+                    if (!bounds.isEmpty) downloadIconBounds = bounds
+                },
                 onBack = {
                     haptics.tap()
                     viewModel.goBack()
@@ -497,6 +514,9 @@ private fun StriderRoot(
                 adBlockEnabled = s.adBlockEnabled,
                 isDownloading = isDownloading,
                 downloadProgress = downloadProgress,
+                onDownloadIconBounds = { bounds ->
+                    if (!bounds.isEmpty) downloadIconBounds = bounds
+                },
                 onBack = {
                     haptics.tap()
                     viewModel.goBack()
@@ -711,33 +731,38 @@ private fun StriderRoot(
             )
         }
 
-        // Slide-in Downloads popup above the address bar; stays 3s then collapses into the Download icon
-        AnimatedVisibility(
-            visible = popupDownloadItem != null && !downloadsOpen && !state.addressEditorOpen && !state.menuSheetOpen,
-            enter = slideInVertically(
-                animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
-            ) { it / 2 } + fadeIn(tween(150)) + scaleIn(
-                animationSpec = tween(180),
-                initialScale = 0.88f,
-                transformOrigin = TransformOrigin(0.92f, 1f),
-            ),
-            exit = scaleOut(
-                animationSpec = tween(320),
-                targetScale = 0.08f,
-                transformOrigin = TransformOrigin(0.92f, 1f),
-            ) + slideOutVertically(tween(320)) { it + 56 } + fadeOut(tween(240)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(
-                    start = 18.dp,
-                    end = 18.dp,
-                    bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 144.dp else 88.dp,
-                ),
-        ) {
-            popupDownloadItem?.let { item ->
+        // Downloads popup: bursts out of the address bar Download icon, stays 3s, then collapses back into it
+        val renderPopupItem = popupDownloadItem ?: lastPopupDownloadItem
+        if (renderPopupItem != null && (downloadPopupVisible || downloadPopupProgress > 0.01f)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(
+                        start = 18.dp,
+                        end = 18.dp,
+                        bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 144.dp else 88.dp,
+                    )
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInRoot()
+                        if (!b.isEmpty) popupRestingBounds = b
+                    }
+                    .graphicsLayer {
+                        val p = downloadPopupProgress.coerceIn(0f, 1f)
+                        val hasAnchor = !downloadIconBounds.isEmpty && !popupRestingBounds.isEmpty
+                        val dx = if (hasAnchor) downloadIconBounds.center.x - popupRestingBounds.center.x else size.width * 0.42f
+                        val dy = if (hasAnchor) downloadIconBounds.center.y - popupRestingBounds.center.y else 52.dp.toPx()
+                        translationX = dx * (1f - p)
+                        translationY = dy * (1f - p)
+                        alpha = (p * 1.65f).coerceIn(0f, 1f)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
                 DownloadStartedPopup(
-                    item = item,
+                    item = renderPopupItem,
+                    morphProgress = downloadPopupProgress,
                     backdrop = navGlassBackdrop,
                     isDark = isDark,
                     blurEnabled = s.blurEnabled,
@@ -944,6 +969,7 @@ private fun FloatingAddressPill(
     adBlockEnabled: Boolean,
     isDownloading: Boolean = false,
     downloadProgress: Float? = null,
+    onDownloadIconBounds: (Rect) -> Unit = {},
     onBack: () -> Unit,
     onForward: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -1029,7 +1055,14 @@ private fun FloatingAddressPill(
                 modifier = Modifier.size(18.dp),
             )
         }
-        IconButton(onClick = onDownloads, modifier = Modifier.size(34.dp)) {
+        IconButton(
+            onClick = onDownloads,
+            modifier = Modifier
+                .size(34.dp)
+                .onGloballyPositioned { coords ->
+                    onDownloadIconBounds(coords.boundsInRoot())
+                },
+        ) {
             DownloadIconWithProgress(
                 isDownloading = isDownloading,
                 progress = downloadProgress,
@@ -1106,6 +1139,7 @@ private fun DownloadIconWithProgress(
 @Composable
 private fun DownloadStartedPopup(
     item: DownloadItem,
+    morphProgress: Float,
     backdrop: com.kyant.backdrop.Backdrop?,
     isDark: Boolean,
     blurEnabled: Boolean,
@@ -1135,52 +1169,90 @@ private fun DownloadStartedPopup(
             }
         }
     }
+    val contentReveal = ((morphProgress - 0.25f) / 0.55f).coerceIn(0f, 1f)
+    val p = morphProgress.coerceAtLeast(0f)
 
-    LiquidGlassPill(
-        backdrop = backdrop,
-        isDark = isDark,
-        blurEnabled = blurEnabled,
-        blurIntensity = blurIntensity,
-        liquidGlassEnabled = liquidGlassEnabled,
-        height = 56.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .layout { measurable, constraints ->
+                val fullW = constraints.maxWidth.coerceAtLeast(1)
+                val minW = 34.dp.roundToPx().coerceAtMost(fullW)
+                val curW = (minW + (fullW - minW) * p)
+                    .roundToInt()
+                    .coerceIn(minW, (fullW * 1.02f).roundToInt())
+                val minH = 34.dp.roundToPx()
+                val fullH = 56.dp.roundToPx()
+                val curH = (minH + (fullH - minH) * p)
+                    .roundToInt()
+                    .coerceIn(minH, (fullH * 1.04f).roundToInt())
+                val placeable = measurable.measure(
+                    constraints.copy(minWidth = curW, maxWidth = curW, minHeight = curH, maxHeight = curH),
+                )
+                layout(fullW, fullH) {
+                    placeable.placeRelative(
+                        x = (fullW - placeable.width) / 2,
+                        y = (fullH - placeable.height) / 2,
+                    )
+                }
+            },
     ) {
-        Spacer(Modifier.width(4.dp))
-        DownloadIconWithProgress(
-            isDownloading = item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED,
-            progress = knownProgress,
-            iconTint = fgTint,
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.fileName,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = fgTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        LiquidGlassPill(
+            backdrop = backdrop,
+            isDark = isDark,
+            blurEnabled = blurEnabled,
+            blurIntensity = blurIntensity,
+            liquidGlassEnabled = liquidGlassEnabled,
+            height = (34f + 22f * p.coerceIn(0f, 1.04f)).dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(enabled = morphProgress > 0.4f, onClick = onClick),
+        ) {
+            if (morphProgress > 0.12f) {
+                Spacer(Modifier.width(4.dp))
+            }
+            DownloadIconWithProgress(
+                isDownloading = item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED,
+                progress = knownProgress,
+                iconTint = fgTint,
             )
-            Text(
-                text = statusLine,
-                fontSize = 11.5.sp,
-                color = subTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (pct != null && item.status != DownloadStatus.COMPLETED) {
-            Text(
-                text = "$pct%",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colorScheme.primary,
-                modifier = Modifier.padding(start = 8.dp, end = 6.dp),
-            )
-        } else {
-            Spacer(Modifier.width(6.dp))
+            if (morphProgress > 0.22f) {
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { alpha = contentReveal },
+                ) {
+                    Text(
+                        text = item.fileName,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fgTint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = statusLine,
+                        fontSize = 11.5.sp,
+                        color = subTint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (pct != null && item.status != DownloadStatus.COMPLETED) {
+                    Text(
+                        text = "$pct%",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.primary,
+                        modifier = Modifier
+                            .graphicsLayer { alpha = contentReveal }
+                            .padding(start = 8.dp, end = 6.dp),
+                    )
+                } else {
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
         }
     }
 }
