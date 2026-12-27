@@ -92,7 +92,7 @@ object AdBlocker {
   }
 
   var isYouTube = /(^|\.)youtube(-nocookie)?\.com$/i.test(location.hostname || '');
-  var ytAdKeys = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams'];
+  var ytAdKeys = ['adPlacements', 'playerAds', 'adSlots'];
   var ytAdRenderers = {
     adSlotRenderer: 1,
     promotedSparklesWebRenderer: 1,
@@ -108,6 +108,7 @@ object AdBlocker {
     searchPyvRenderer: 1
   };
   var ytApiRe = /\/youtubei\/v1\/(player|next|browse|search)(\?|$)/i;
+  var ytMediaSafeRe = /(^|\.)googlevideo\.com$/i;
 
   function hasAdRenderer(item) {
     if (!item || typeof item !== 'object') return false;
@@ -123,62 +124,56 @@ object AdBlocker {
     return false;
   }
 
-  function stripYtAds(obj, depth) {
+  function stripYtPlayerAds(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    try {
+      if ('adPlacements' in obj) obj.adPlacements = [];
+      if ('playerAds' in obj) obj.playerAds = [];
+      if ('adSlots' in obj) obj.adSlots = [];
+      if (obj.playerResponse && typeof obj.playerResponse === 'object') {
+        stripYtPlayerAds(obj.playerResponse);
+      }
+    } catch (e) {}
+    return obj;
+  }
+
+  function stripYtFeedAds(obj, depth) {
     if (!obj || typeof obj !== 'object' || depth > 7) return obj;
     if (Array.isArray(obj)) {
       for (var i = obj.length - 1; i >= 0; i--) {
         if (hasAdRenderer(obj[i])) obj.splice(i, 1);
-        else stripYtAds(obj[i], depth + 1);
+        else stripYtFeedAds(obj[i], depth + 1);
       }
       return obj;
     }
-    for (var j = 0; j < ytAdKeys.length; j++) {
-      var ak = ytAdKeys[j];
-      if (ak in obj) {
-        if (Array.isArray(obj[ak])) obj[ak] = [];
-        else delete obj[ak];
-      }
-    }
+    if ('adPlacements' in obj) obj.adPlacements = [];
+    if ('playerAds' in obj) obj.playerAds = [];
+    if ('adSlots' in obj) obj.adSlots = [];
     var keys = Object.keys(obj);
     for (var m = 0; m < keys.length; m++) {
-      var val = obj[keys[m]];
-      if (val && typeof val === 'object') stripYtAds(val, depth + 1);
+      var k = keys[m];
+      if (k === 'streamingData' || k === 'videoDetails' || k === 'captions' || k === 'microformat') continue;
+      var val = obj[k];
+      if (val && typeof val === 'object') stripYtFeedAds(val, depth + 1);
     }
     return obj;
   }
 
   if (isYouTube && shieldActive()) {
-    // 1. Intercept ytInitialPlayerResponse before YouTube's inline script consumes it
+    // 1. Intercept ytInitialPlayerResponse cleanly (only empties ad arrays, never touches streamingData)
     try {
       var _ytPR = window.ytInitialPlayerResponse;
-      if (_ytPR) stripYtAds(_ytPR, 0);
+      if (_ytPR) stripYtPlayerAds(_ytPR);
       Object.defineProperty(window, 'ytInitialPlayerResponse', {
         configurable: true,
         get: function() { return _ytPR; },
         set: function(v) {
-          _ytPR = v && typeof v === 'object' ? stripYtAds(v, 0) : v;
+          _ytPR = v && typeof v === 'object' ? stripYtPlayerAds(v) : v;
         }
       });
     } catch (e) {}
 
-    // 2. Intercept JSON.parse for YouTube player/feed payloads containing ad keys
-    try {
-      var origJsonParse = JSON.parse;
-      JSON.parse = function(text, reviver) {
-        var data = origJsonParse.apply(this, arguments);
-        try {
-          if (shieldActive() && typeof text === 'string' &&
-              (text.indexOf('adPlacements') !== -1 || text.indexOf('playerAds') !== -1 ||
-               text.indexOf('adSlots') !== -1 || text.indexOf('adSlotRenderer') !== -1 ||
-               text.indexOf('promotedSparkles') !== -1)) {
-            stripYtAds(data, 0);
-          }
-        } catch (e) {}
-        return data;
-      };
-    } catch (e) {}
-
-    // 3. Inject YouTube cosmetic CSS immediately
+    // 2. Inject YouTube cosmetic CSS immediately
     function injectYtCss() {
       if (!shieldActive()) return;
       var id = 'strider-yt-cosmetic';
@@ -200,7 +195,7 @@ object AdBlocker {
     }
     injectYtCss();
 
-    // 4. Safety net: auto-mute, fast-forward, and auto-skip any server-side ad slot
+    // 3. Safety net: auto-mute, fast-forward, and auto-skip ONLY real short ad clips
     var ytAdActive = false;
     var prevMuted = false;
     var prevRate = 1;
@@ -217,7 +212,7 @@ object AdBlocker {
       var player = document.querySelector('.html5-video-player');
       var adShowing = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
       var video = document.querySelector('video');
-      if (adShowing && video) {
+      if (adShowing && video && video.readyState >= 2 && isFinite(video.duration) && video.duration > 0 && video.duration <= 180) {
         if (!ytAdActive) {
           ytAdActive = true;
           prevMuted = video.muted;
@@ -226,7 +221,7 @@ object AdBlocker {
         try {
           video.muted = true;
           video.playbackRate = 16;
-          if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
+          if (video.currentTime < video.duration - 0.1) {
             video.currentTime = video.duration;
           }
         } catch (e) {}
@@ -245,16 +240,28 @@ object AdBlocker {
   if (typeof origFetch === 'function') {
     window.fetch = function(input, init) {
       var u = resolveUrl(input);
-      if (isBlocked(u, 'xmlhttprequest')) {
+      var isMediaSafe = false;
+      try {
+        isMediaSafe = ytMediaSafeRe.test(new URL(u).hostname) || (isYouTube && ytApiRe.test(u));
+      } catch (e) {}
+      if (!isMediaSafe && isBlocked(u, 'xmlhttprequest')) {
         return Promise.reject(new TypeError('Failed to fetch'));
       }
       if (isYouTube && shieldActive() && ytApiRe.test(u)) {
         return origFetch.apply(this, arguments).then(function(resp) {
           try {
+            if (!resp || !resp.ok || resp.status === 204) return resp;
             var ct = (resp.headers && resp.headers.get('content-type')) || '';
             if (ct.indexOf('json') === -1) return resp;
-            return resp.clone().json().then(function(data) {
-              stripYtAds(data, 0);
+            return resp.clone().text().then(function(raw) {
+              if (!raw || (raw.indexOf('adPlacements') === -1 && raw.indexOf('playerAds') === -1 &&
+                           raw.indexOf('adSlots') === -1 && raw.indexOf('adSlotRenderer') === -1 &&
+                           raw.indexOf('promotedSparkles') === -1)) {
+                return resp;
+              }
+              var data = JSON.parse(raw);
+              if (u.indexOf('/player') !== -1) stripYtPlayerAds(data);
+              else stripYtFeedAds(data, 0);
               var headers = new Headers();
               resp.headers.forEach(function(v, k) {
                 var kl = k.toLowerCase();
@@ -282,7 +289,11 @@ object AdBlocker {
     XHR.prototype.open = function(method, url) {
       var resolved = resolveUrl(String(url || ''));
       this.__striderUrl = resolved;
-      this.__striderBlocked = isBlocked(resolved, 'xmlhttprequest');
+      var safe = false;
+      try {
+        safe = ytMediaSafeRe.test(new URL(resolved).hostname) || (isYouTube && ytApiRe.test(resolved));
+      } catch (e) {}
+      this.__striderBlocked = !safe && isBlocked(resolved, 'xmlhttprequest');
       return origOpen.apply(this, arguments);
     };
     XHR.prototype.send = function() {
@@ -312,7 +323,10 @@ object AdBlocker {
                   typeof raw === 'string' &&
                   (raw.indexOf('adPlacements') !== -1 || raw.indexOf('playerAds') !== -1 || raw.indexOf('adSlots') !== -1)) {
                 try {
-                  return JSON.stringify(stripYtAds(JSON.parse(raw), 0));
+                  var data = JSON.parse(raw);
+                  if (this.__striderUrl.indexOf('/player') !== -1) stripYtPlayerAds(data);
+                  else stripYtFeedAds(data, 0);
+                  return JSON.stringify(data);
                 } catch (e) {}
               }
               return raw;
@@ -661,11 +675,29 @@ object AdBlocker {
     private val ytBlockedPaths = listOf(
         "/pagead/",
         "/api/stats/ads",
-        "/ptracking",
-        "/get_midroll_info",
-        "/youtubei/v1/log_event",
         "/youtubei/v1/ad_break",
     )
+
+    private fun isEssentialYouTubeMedia(reqUri: Uri): Boolean {
+        val host = normalizeHost(reqUri.host)
+        if (host == "googlevideo.com" || host.endsWith(".googlevideo.com")) return true
+        if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+            val path = reqUri.path?.lowercase() ?: return false
+            if (path.startsWith("/youtubei/v1/player") ||
+                path.startsWith("/youtubei/v1/next") ||
+                path.startsWith("/youtubei/v1/browse") ||
+                path.startsWith("/youtubei/v1/search") ||
+                path.startsWith("/youtubei/v1/reel") ||
+                path.startsWith("/api/stats/playback") ||
+                path.startsWith("/api/stats/watchtime") ||
+                path.startsWith("/api/stats/qoe") ||
+                path.startsWith("/api/timedtext")
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 
     private fun isYouTubeAdEndpoint(reqUri: Uri): Boolean {
         val host = normalizeHost(reqUri.host)
@@ -710,6 +742,7 @@ object AdBlocker {
 
         val reqHost = normalizeHost(reqUri.host)
         if (reqHost.isEmpty()) return false
+        if (isEssentialYouTubeMedia(reqUri)) return false
         if (matchesSet(reqHost, customBlockHosts)) return true
         if (isYouTubeAdEndpoint(reqUri)) return true
 
@@ -719,6 +752,8 @@ object AdBlocker {
         }
         if (decision != null) {
             if (decision.exception && !decision.important) return false
+            // Never hard-reject $redirect rules from JS fetch/XHR (let network layer serve the stub).
+            if (!decision.redirect.isNullOrBlank()) return false
             return decision.matched
         }
 
@@ -771,6 +806,9 @@ object AdBlocker {
         if (reqHost.isEmpty()) return InterceptResult(false, null)
 
         val type = requestType(reqUri, request)
+        if (isEssentialYouTubeMedia(reqUri)) {
+            return InterceptResult(false, null)
+        }
         if (matchesSet(reqHost, customBlockHosts) || isYouTubeAdEndpoint(reqUri)) {
             return InterceptResult(true, blockedResponse(mimeForType(type)))
         }
