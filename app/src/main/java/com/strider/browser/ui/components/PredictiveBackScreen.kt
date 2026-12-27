@@ -1,5 +1,6 @@
 package com.strider.browser.ui.components
 
+import android.util.Log
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -139,10 +140,12 @@ fun PredictiveBackScreen(
                 if (event.progress > 0f) {
                     hadDragProgress = true
                 }
+                Log.d("StriderPB", "progress=${event.progress} edge=${event.swipeEdge} touchX=${event.touchX}")
                 progress.snapTo(event.progress.coerceIn(0f, 1f))
                 notifyProgress(event.progress.coerceIn(0f, 1f))
             }
             committed = true
+            Log.d("StriderPB", "commit hadDragProgress=$hadDragProgress progress=${progress.value}")
             if (hadDragProgress) {
                 // Smoothly slide the opaque rounded card all the way off-screen before popping.
                 committing = true
@@ -170,6 +173,7 @@ fun PredictiveBackScreen(
             }
         } finally {
             if (!committed && progress.value > 0f) {
+                Log.d("StriderPB", "cancel progress=${progress.value}")
                 resetJob = gestureScope.launch {
                     progress.animateTo(0f, StriderPageMotion.pageSlideFloatSpec()) {
                         notifyProgress(value.coerceAtLeast(0f))

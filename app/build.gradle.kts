@@ -24,7 +24,8 @@ android {
     defaultConfig {
         applicationId = "com.strider.browser"
         minSdk = 29
-        targetSdk = 36
+        // Match LastWave-Native (9f7a493) targetSdk so OxygenOS/ColorOS delivers predictive back progress consistently.
+        targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
 
