@@ -15,16 +15,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -67,6 +72,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +81,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop as KyantBackdrop
 import com.strider.browser.model.BrowserUiState
+import com.strider.browser.ui.components.LiquidGlassPill
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
@@ -96,11 +104,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 fun AddressEditorOverlay(
     state: BrowserUiState,
     viewModel: StriderViewModel,
+    backdrop: KyantBackdrop?,
+    isDark: Boolean,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberAppHaptics()
+    val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    val initialText = state.activeTab.url
+    val initialText = if (state.activeTab.isStartPage) "" else state.activeTab.url
     var field by remember {
         mutableStateOf(
             TextFieldValue(
@@ -112,133 +126,185 @@ fun AddressEditorOverlay(
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+
+    val dismissWithKeyboard = {
+        keyboard?.hide()
+        onDismiss()
+    }
+    val submitQuery: (String) -> Unit = { raw ->
+        keyboard?.hide()
+        haptics.confirm()
+        viewModel.navigate(raw)
     }
 
     val query = field.text.trim()
     val bookmarkSuggestions = remember(query, state.bookmarks) {
-        if (query.isEmpty()) state.bookmarks.take(4)
+        if (query.isEmpty()) emptyList()
         else state.bookmarks.filter { it.title.contains(query, true) || it.url.contains(query, true) }.take(4)
     }
     val historySuggestions = remember(query, state.history) {
-        if (query.isEmpty()) state.history.take(5)
+        if (query.isEmpty()) emptyList()
         else state.history.filter { it.title.contains(query, true) || it.url.contains(query, true) }.take(5)
     }
+    val hasSuggestions = bookmarkSuggestions.isNotEmpty() || historySuggestions.isNotEmpty()
+    val iconTint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E)
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colorScheme.surface)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.padding(start = 6.dp, end = 8.dp).size(20.dp),
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (field.text.isEmpty()) {
-                        Text(
-                            text = "Search or type URL…",
-                            fontSize = 15.sp,
-                            color = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                        )
-                    }
-                    BasicTextField(
-                        value = field,
-                        onValueChange = { field = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = colorScheme.onSurface, fontSize = 15.sp),
-                        cursorBrush = SolidColor(colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(
-                            onGo = {
-                                haptics.confirm()
-                                viewModel.navigate(field.text)
-                            },
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester),
-                    )
-                }
-                if (field.text.isNotEmpty()) {
-                    IconButton(onClick = { field = TextFieldValue("") }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                IconButton(onClick = {
-                    if (field.text.isNotBlank()) {
-                        haptics.confirm()
-                        viewModel.navigate(field.text)
-                    } else {
-                        onDismiss()
-                    }
-                }) {
-                    Icon(
-                        imageVector = if (field.text.isNotBlank()) Icons.Rounded.ArrowForward else Icons.Rounded.Close,
-                        contentDescription = if (field.text.isNotBlank()) "Go" else "Close",
-                        tint = colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (bookmarkSuggestions.isNotEmpty()) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            bookmarkSuggestions.forEach { b ->
-                                SuggestionRow(
-                                    icon = Icons.Rounded.Bookmark,
-                                    title = b.title,
-                                    url = b.url,
-                                    onClick = {
-                                        haptics.tap()
-                                        viewModel.navigate(b.url)
-                                    },
-                                )
+            if (hasSuggestions) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(colorScheme.surfaceContainer.copy(alpha = 0.94f)),
+                ) {
+                    if (bookmarkSuggestions.isNotEmpty()) {
+                        item {
+                            Column {
+                                bookmarkSuggestions.forEach { b ->
+                                    SuggestionRow(
+                                        icon = Icons.Rounded.Bookmark,
+                                        title = b.title,
+                                        url = b.url,
+                                        onClick = { submitQuery(b.url) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (historySuggestions.isNotEmpty()) {
+                        item {
+                            Column {
+                                historySuggestions.forEach { h ->
+                                    SuggestionRow(
+                                        icon = Icons.Rounded.History,
+                                        title = h.title,
+                                        url = h.url,
+                                        onClick = { submitQuery(h.url) },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-            if (historySuggestions.isNotEmpty()) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            historySuggestions.forEach { h ->
-                                SuggestionRow(
-                                    icon = Icons.Rounded.History,
-                                    title = h.title,
-                                    url = h.url,
-                                    onClick = {
-                                        haptics.tap()
-                                        viewModel.navigate(h.url)
-                                    },
-                                )
-                            }
+
+            // Safari-style bottom row: [ Search pill ]  [ × ]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiquidGlassPill(
+                    backdrop = backdrop,
+                    isDark = isDark,
+                    blurEnabled = blurEnabled,
+                    blurIntensity = blurIntensity,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    height = 50.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = iconTint.copy(alpha = 0.65f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (field.text.isEmpty()) {
+                            Text(
+                                text = "Search or enter website",
+                                fontSize = 15.sp,
+                                color = iconTint.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        BasicTextField(
+                            value = field,
+                            onValueChange = { field = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = iconTint, fontSize = 15.sp),
+                            cursorBrush = SolidColor(colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(
+                                onGo = {
+                                    if (field.text.isNotBlank()) submitQuery(field.text)
+                                    else dismissWithKeyboard()
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                    }
+                    if (field.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = { field = TextFieldValue("") },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = iconTint.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { submitQuery(field.text) },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowForward,
+                                contentDescription = "Go",
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Right circular cancel × button (matches Safari video)
+                LiquidGlassPill(
+                    backdrop = backdrop,
+                    isDark = isDark,
+                    blurEnabled = blurEnabled,
+                    blurIntensity = blurIntensity,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    height = 50.dp,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.tick()
+                            dismissWithKeyboard()
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close search",
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }

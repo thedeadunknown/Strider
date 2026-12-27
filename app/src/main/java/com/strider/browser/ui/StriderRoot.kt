@@ -255,10 +255,11 @@ private fun StriderRoot(
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
-    val menuProgress by animateFloatAsState(
-        targetValue = if (state.menuSheetOpen) 1f else 0f,
-        animationSpec = GlassMotion.arcBounds(state.menuSheetOpen),
-        label = "menuProgress",
+    val overlayActive = state.menuSheetOpen || state.addressEditorOpen
+    val depthProgress by animateFloatAsState(
+        targetValue = if (overlayActive) 1f else 0f,
+        animationSpec = GlassMotion.arcBounds(overlayActive),
+        label = "depthProgress",
     )
 
     Scaffold {
@@ -279,7 +280,7 @@ private fun StriderRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = menuProgress
+                    val p = depthProgress
                     if (p > 0.001f) {
                         val scale = 1f - 0.06f * p
                         scaleX = scale
@@ -424,7 +425,7 @@ private fun StriderRoot(
 
         // Bottom-position floating address pill when browsing a site
         AnimatedVisibility(
-            visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible,
+            visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible && !state.addressEditorOpen,
             enter = slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
             modifier = Modifier
@@ -466,17 +467,20 @@ private fun StriderRoot(
         // Close scaled background depth wrapper before Menu popup & floating nav bar
         }
 
-        // Subtle dim scrim behind Menu popup (scales + dims background, no background blur)
-        if (state.menuSheetOpen || menuProgress > 0.005f) {
+        // Subtle dim scrim behind Menu popup & floating Search bar (scales + dims background, no background blur)
+        if (overlayActive || depthProgress > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = (if (isDark) 0.36f else 0.18f) * menuProgress.coerceIn(0f, 1f)))
+                    .background(Color.Black.copy(alpha = (if (isDark) 0.36f else 0.18f) * depthProgress.coerceIn(0f, 1f)))
                     .clickable(
-                        enabled = state.menuSheetOpen,
+                        enabled = overlayActive,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { viewModel.setMenuSheetOpen(false) },
+                        onClick = {
+                            if (state.menuSheetOpen) viewModel.setMenuSheetOpen(false)
+                            if (state.addressEditorOpen) viewModel.setAddressEditorOpen(false)
+                        },
                     ),
             )
         }
@@ -520,7 +524,7 @@ private fun StriderRoot(
 
         // 3-piece floating nav bar: [ Search ]  [ Home | Tabs ]  [ Menu ]
         AnimatedVisibility(
-            visible = barsVisible,
+            visible = barsVisible && !state.addressEditorOpen,
             enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
             modifier = Modifier
@@ -690,15 +694,31 @@ private fun StriderRoot(
             )
         }
 
-        // Fullscreen address / search editor overlay
+        // Safari-style bottom floating search bar (rises directly above keyboard over dimmed + scaled page)
         AnimatedVisibility(
             visible = state.addressEditorOpen,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(120)),
+            enter = slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) { it } + fadeIn(tween(140)),
+            exit = slideOutVertically(
+                animationSpec = spring(
+                    dampingRatio = 0.90f,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) { it } + fadeOut(tween(120)),
+            modifier = Modifier.fillMaxSize(),
         ) {
             AddressEditorOverlay(
                 state = state,
                 viewModel = viewModel,
+                backdrop = navGlassBackdrop,
+                isDark = isDark,
+                blurEnabled = s.blurEnabled,
+                blurIntensity = s.blurIntensity,
+                liquidGlassEnabled = s.floatingBottomBar && s.liquidGlassEnabled,
                 onDismiss = { viewModel.setAddressEditorOpen(false) },
             )
         }
