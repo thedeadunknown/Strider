@@ -20,7 +20,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -59,6 +61,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
@@ -548,10 +551,10 @@ private fun StriderRoot(
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left circle: Search
+                // Left circle: Search on Home/Tabs, Back on loaded websites
                 FloatingCircleActionButton(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = "Search",
+                    icon = if (showAddressPillOnBrowse) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Search,
+                    contentDescription = if (showAddressPillOnBrowse) "Back" else "Search",
                     backdrop = navGlassBackdrop,
                     isDark = isDark,
                     blurEnabled = s.blurEnabled,
@@ -560,7 +563,11 @@ private fun StriderRoot(
                     tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
                     onClick = {
                         haptics.tap()
-                        viewModel.setAddressEditorOpen(true)
+                        if (showAddressPillOnBrowse) {
+                            viewModel.goBack()
+                        } else {
+                            viewModel.setAddressEditorOpen(true)
+                        }
                     },
                 )
 
@@ -803,12 +810,21 @@ private fun FloatingCircleActionButton(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(24.dp),
-            )
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.72f)) togetherWith
+                        (fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.72f))
+                },
+                label = "circleIcon",
+            ) { targetIcon ->
+                Icon(
+                    imageVector = targetIcon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
