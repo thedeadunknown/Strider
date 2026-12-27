@@ -35,6 +35,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -80,12 +81,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -216,6 +220,7 @@ private fun StriderRoot(
 
     val surfaceColor = colorScheme.surface
     val pageBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
+    val webMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val rootBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
@@ -229,30 +234,15 @@ private fun StriderRoot(
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showAddressPillOnBrowse = pagerState.currentPage == 0 && !state.activeTab.isStartPage
     val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
+    val activeMiuixBackdrop = if (showAddressPillOnBrowse) webMiuixBackdrop else pageBackdrop
+    var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
     val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
-    val menuOpen = state.menuSheetOpen
-    val menuBounds by animateFloatAsState(
-        targetValue = if (menuOpen) 1f else 0f,
-        animationSpec = GlassMotion.arcBounds(menuOpen),
-        label = "menuArcBounds",
+    val menuProgress by animateFloatAsState(
+        targetValue = if (state.menuSheetOpen) 1f else 0f,
+        animationSpec = GlassMotion.arcBounds(state.menuSheetOpen),
+        label = "menuProgress",
     )
-    val menuPosition by animateFloatAsState(
-        targetValue = if (menuOpen) 1f else 0f,
-        animationSpec = GlassMotion.arcPosition(menuOpen),
-        label = "menuArcPosition",
-    )
-    val menuFade by animateFloatAsState(
-        targetValue = if (menuOpen) 1f else 0f,
-        animationSpec = GlassMotion.arcFade(menuOpen),
-        label = "menuArcFade",
-    )
-    val menuExitBlur by animateFloatAsState(
-        targetValue = if (menuOpen) 0f else 1f,
-        animationSpec = GlassMotion.arcBlur(menuOpen),
-        label = "menuArcBlur",
-    )
-    val menuProgress = menuBounds
 
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -322,6 +312,7 @@ private fun StriderRoot(
                     .fillMaxSize()
                     .padding(top = statusInset)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
                     .kyantLayerBackdrop(webBackdrop),
             ) {
                 key(activeTab.id) {
@@ -452,18 +443,28 @@ private fun StriderRoot(
         // Close scaled background depth wrapper before Menu popup & floating nav bar
         }
 
-        // Right-anchored frosted-blur Menu popup using Miuix GlassDropdownPopup arc motion
-        if (menuOpen || menuBounds > 0.005f || menuFade > 0.005f) {
+        // Subtle dim scrim behind Menu popup (scales + dims background, no background blur)
+        if (state.menuSheetOpen || menuProgress > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (if (isDark) 0.36f else 0.18f) * menuProgress.coerceIn(0f, 1f)))
+                    .clickable(
+                        enabled = state.menuSheetOpen,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { viewModel.setMenuSheetOpen(false) },
+                    ),
+            )
+        }
+
+        // Exact Miuix GlassDropdownPopup matching Settings & Theme dropdowns (morphs from Menu circle)
+        if (!menuAnchorBounds.isEmpty) {
             BrowserMenuSheet(
                 state = state,
                 viewModel = viewModel,
-                backdrop = activeGlassBackdrop,
-                blurEnabled = s.blurEnabled,
-                blurIntensity = s.blurIntensity,
-                menuBounds = menuBounds,
-                menuPosition = menuPosition,
-                menuFade = menuFade,
-                menuExitBlur = menuExitBlur,
+                anchorBounds = menuAnchorBounds,
+                backdrop = activeMiuixBackdrop,
                 onDismiss = { viewModel.setMenuSheetOpen(false) },
                 onOpenBookmarks = {
                     if (pagerState.currentPage == 0) viewModel.captureTabPreview()
@@ -566,20 +567,26 @@ private fun StriderRoot(
                 }
 
                 // Right circle: Menu (morphs to Close × while menu is open)
-                FloatingCircleActionButton(
-                    icon = if (state.menuSheetOpen) Icons.Rounded.Close else Icons.Rounded.Menu,
-                    contentDescription = if (state.menuSheetOpen) "Close menu" else "Menu",
-                    backdrop = activeGlassBackdrop,
-                    isDark = isDark,
-                    blurEnabled = s.blurEnabled,
-                    blurIntensity = s.blurIntensity,
-                    liquidGlassEnabled = useLens,
-                    tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
-                    onClick = {
-                        haptics.tick()
-                        viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        menuAnchorBounds = coords.boundsInRoot()
                     },
-                )
+                ) {
+                    FloatingCircleActionButton(
+                        icon = if (state.menuSheetOpen) Icons.Rounded.Close else Icons.Rounded.Menu,
+                        contentDescription = if (state.menuSheetOpen) "Close menu" else "Menu",
+                        backdrop = activeGlassBackdrop,
+                        isDark = isDark,
+                        blurEnabled = s.blurEnabled,
+                        blurIntensity = s.blurIntensity,
+                        liquidGlassEnabled = useLens,
+                        tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+                        onClick = {
+                            haptics.tick()
+                            viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                        },
+                    )
+                }
             }
         }
 

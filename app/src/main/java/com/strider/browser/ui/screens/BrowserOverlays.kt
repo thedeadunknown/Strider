@@ -5,15 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,12 +63,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -79,13 +77,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
-import com.kyant.shapes.RoundedRectangle
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.theme.LocalIsDarkTheme
@@ -94,9 +85,11 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -361,21 +354,16 @@ private data class MenuRowItem(
 )
 
 /**
- * Right-anchored frosted-blur popup menu anchored above the bottom-right Menu button.
- * Uses clean blur (no liquid lens refraction) and Miuix GlassMotion arc open/close animation
- * matching Settings GlassDropdownPreference.
+ * Overflow Menu using Miuix's real GlassDropdownPopup so its opening/closing morph animation,
+ * corner radius, stroke, blur, shadow, and Monet surfaceContainer color match Settings & Theme
+ * dropdowns exactly.
  */
 @Composable
-fun BrowserMenuSheet(
+fun BoxScope.BrowserMenuSheet(
     state: BrowserUiState,
     viewModel: StriderViewModel,
-    backdrop: Backdrop?,
-    blurEnabled: Boolean,
-    blurIntensity: Int,
-    menuBounds: Float = 1f,
-    menuPosition: Float = 1f,
-    menuFade: Float = 1f,
-    menuExitBlur: Float = 0f,
+    anchorBounds: Rect,
+    backdrop: MiuixBackdrop?,
     onDismiss: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -386,17 +374,10 @@ fun BrowserMenuSheet(
     val ctx = LocalContext.current
     val haptics = rememberAppHaptics()
     val isDark = LocalIsDarkTheme.current
-    val isLightTheme = !isDark
     val tab = state.activeTab
     val bookmarked = viewModel.isBookmarked(tab.url)
-    val blurRadius = (blurIntensity * 2.5f).coerceIn(10f, 24f)
-    val containerColor = when {
-        backdrop == null || !blurEnabled -> if (isLightTheme) Color(0xFFFFFFFF) else Color(0xFF1C1C1E)
-        isLightTheme -> Color(0xFFF6F6F8).copy(alpha = 0.78f)
-        else -> Color(0xFF18181B).copy(alpha = 0.80f)
-    }
-    val fgTint = if (isLightTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
-    val dividerColor = if (isLightTheme) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.12f)
+    val fgTint = colorScheme.onSurface
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
 
     val openDownloads = {
         haptics.tap()
@@ -518,109 +499,31 @@ fun BrowserMenuSheet(
         ),
     )
 
-    val panelModifier = if (backdrop != null && blurEnabled) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { RoundedRectangle(28.dp) },
-            effects = {
-                vibrancy()
-                blur(blurRadius.dp.toPx())
-            },
-            highlight = { Highlight.Default.copy(alpha = 0.14f) },
-            shadow = {
-                Shadow(
-                    radius = 20.dp,
-                    color = Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.45f),
-                )
-            },
-            onDrawSurface = { drawRect(containerColor) },
-        )
-    } else {
-        Modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(containerColor)
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed backdrop (scales + dims background, no background blur)
-        Box(
+    GlassDropdownPopup(
+        show = state.menuSheetOpen,
+        onDismissRequest = onDismiss,
+        anchorBounds = anchorBounds,
+        backdrop = backdrop,
+        sizing = GlassPopupSizing(
+            minWidth = 248.dp,
+            maxWidth = 264.dp,
+            maxHeight = 620.dp,
+            safeMargin = 16.dp,
+        ),
+        visuals = GlassPopupDefaults.visuals(
+            containerColor = colorScheme.surfaceContainer,
+        ),
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(top = 6.dp, bottom = 10.dp),
+    ) {
+        // Top 4-icon action bar: Forward | Bookmark | Downloads | Reload
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (isLightTheme) 0.22f else 0.40f) * menuBounds.coerceIn(0f, 1f)))
-                .clickable(
-                    enabled = state.menuSheetOpen,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-
-        // Anchored right above the Menu circle button; morphs like Miuix GlassDropdownPopup
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 88.dp)
-                .graphicsLayer {
-                    val pos = menuPosition
-                    translationY = (1f - pos) * 44.dp.toPx()
-                    translationX = (1f - pos) * 6.dp.toPx()
-                    alpha = menuFade.coerceIn(0f, 1f)
-                }
-                .then(panelModifier)
-                .clip(RoundedCornerShape(28.dp))
-                .layout { measurable, constraints ->
-                    val fullWidthPx = 260.dp.roundToPx()
-                    val childConstraints = constraints.copy(
-                        minWidth = fullWidthPx,
-                        maxWidth = fullWidthPx,
-                    )
-                    val placeable = measurable.measure(childConstraints)
-                    val fullW = placeable.width.toFloat()
-                    val fullH = placeable.height.toFloat()
-                    val p = menuBounds.coerceAtLeast(0f)
-                    val startW = fullW * GlassMotion.ARC_START_WIDTH
-                    val startH = startW * GlassMotion.ARC_START_RATIO
-                    val curW = (startW + (fullW - startW) * p).roundToInt().coerceAtLeast(1)
-                    val curH = (startH + (fullH - startH) * p).roundToInt().coerceAtLeast(1)
-                    layout(curW, curH) {
-                        placeable.placeRelative(
-                            x = curW - placeable.width,
-                            y = curH - placeable.height,
-                        )
-                    }
-                },
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
-                modifier = Modifier
-                    .width(260.dp)
-                    .graphicsLayer {
-                        if (menuExitBlur > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val blurPx = (GlassMotion.ARC_EXIT_BLUR_DP * menuExitBlur.coerceIn(0f, 1f)).dp.toPx()
-                            if (blurPx > 0.5f) {
-                                renderEffect = RenderEffect.createBlurEffect(
-                                    blurPx,
-                                    blurPx,
-                                    Shader.TileMode.CLAMP,
-                                ).asComposeRenderEffect()
-                            }
-                        }
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .padding(top = 6.dp, bottom = 10.dp),
-            ) {
-            // Top 4-icon action bar: Forward | Bookmark | Downloads | Reload
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
                 IconButton(
                     onClick = {
                         haptics.tap()
@@ -725,7 +628,5 @@ fun BrowserMenuSheet(
                     }
                 }
             }
-        }
-        }
     }
 }
