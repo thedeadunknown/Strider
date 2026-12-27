@@ -71,8 +71,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +84,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop as KyantBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.RoundedRectangle
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.ui.components.LiquidGlassPill
 import com.strider.browser.ui.components.rememberAppHaptics
@@ -109,6 +117,7 @@ fun AddressEditorOverlay(
     blurEnabled: Boolean,
     blurIntensity: Int,
     liquidGlassEnabled: Boolean,
+    searchMorph: Float = 1f,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberAppHaptics()
@@ -124,9 +133,14 @@ fun AddressEditorOverlay(
         )
     }
 
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-        keyboard?.show()
+    val canFocusField = state.addressEditorOpen && searchMorph > 0.08f
+    LaunchedEffect(canFocusField, state.addressEditorOpen) {
+        if (canFocusField) {
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        } else if (!state.addressEditorOpen) {
+            keyboard?.hide()
+        }
     }
 
     val dismissWithKeyboard = {
@@ -150,6 +164,38 @@ fun AddressEditorOverlay(
     }
     val hasSuggestions = bookmarkSuggestions.isNotEmpty() || historySuggestions.isNotEmpty()
     val iconTint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E)
+    val morph = searchMorph.coerceIn(0f, 1.04f)
+    val morphAlpha = (searchMorph * 1.45f).coerceIn(0f, 1f)
+    val textRevealAlpha = ((searchMorph - 0.16f) / 0.55f).coerceIn(0f, 1f)
+    val closePop = ((searchMorph - 0.15f) / 0.85f).coerceIn(0f, 1.04f)
+    val blurRadius = (blurIntensity * 2.5f).coerceIn(10f, 24f)
+    val suggestionSurface = if (backdrop != null && blurEnabled) {
+        colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.76f)
+    } else {
+        colorScheme.surfaceContainer.copy(alpha = 0.94f)
+    }
+    val suggestionModifier = if (backdrop != null && blurEnabled) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { RoundedRectangle(24.dp) },
+            effects = {
+                vibrancy()
+                blur(blurRadius.dp.toPx())
+            },
+            highlight = { Highlight.Default.copy(alpha = 0.14f) },
+            shadow = {
+                Shadow(
+                    radius = 18.dp,
+                    color = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
+                )
+            },
+            onDrawSurface = { drawRect(suggestionSurface) },
+        )
+    } else {
+        Modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(suggestionSurface)
+    }
 
     Box(
         modifier = Modifier
@@ -164,37 +210,43 @@ fun AddressEditorOverlay(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (hasSuggestions) {
-                LazyColumn(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 260.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(colorScheme.surfaceContainer.copy(alpha = 0.94f)),
+                        .graphicsLayer {
+                            alpha = morphAlpha
+                            translationY = (1f - morph) * 18.dp.toPx()
+                        }
+                        .then(suggestionModifier)
+                        .clip(RoundedCornerShape(24.dp)),
                 ) {
-                    if (bookmarkSuggestions.isNotEmpty()) {
-                        item {
-                            Column {
-                                bookmarkSuggestions.forEach { b ->
-                                    SuggestionRow(
-                                        icon = Icons.Rounded.Bookmark,
-                                        title = b.title,
-                                        url = b.url,
-                                        onClick = { submitQuery(b.url) },
-                                    )
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        if (bookmarkSuggestions.isNotEmpty()) {
+                            item {
+                                Column {
+                                    bookmarkSuggestions.forEach { b ->
+                                        SuggestionRow(
+                                            icon = Icons.Rounded.Bookmark,
+                                            title = b.title,
+                                            url = b.url,
+                                            onClick = { submitQuery(b.url) },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (historySuggestions.isNotEmpty()) {
-                        item {
-                            Column {
-                                historySuggestions.forEach { h ->
-                                    SuggestionRow(
-                                        icon = Icons.Rounded.History,
-                                        title = h.title,
-                                        url = h.url,
-                                        onClick = { submitQuery(h.url) },
-                                    )
+                        if (historySuggestions.isNotEmpty()) {
+                            item {
+                                Column {
+                                    historySuggestions.forEach { h ->
+                                        SuggestionRow(
+                                            icon = Icons.Rounded.History,
+                                            title = h.title,
+                                            url = h.url,
+                                            onClick = { submitQuery(h.url) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -202,84 +254,117 @@ fun AddressEditorOverlay(
                 }
             }
 
-            // Safari-style bottom row: [ Search pill ]  [ × ]
+            // Safari-style bottom row: [ Search circle -> pill ]  [ × ]
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = (1f - morph) * 6.dp.toPx()
+                    },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LiquidGlassPill(
-                    backdrop = backdrop,
-                    isDark = isDark,
-                    blurEnabled = blurEnabled,
-                    blurIntensity = blurIntensity,
-                    liquidGlassEnabled = liquidGlassEnabled,
-                    height = 50.dp,
-                    modifier = Modifier.weight(1f),
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { alpha = morphAlpha }
+                        .layout { measurable, constraints ->
+                            val fullW = constraints.maxWidth.coerceAtLeast(1)
+                            val minW = 50.dp.roundToPx().coerceAtMost(fullW)
+                            val curW = (minW + (fullW - minW) * searchMorph.coerceAtLeast(0f))
+                                .roundToInt()
+                                .coerceIn(minW, (fullW * 1.02f).roundToInt())
+                            val placeable = measurable.measure(
+                                constraints.copy(minWidth = curW, maxWidth = curW),
+                            )
+                            layout(fullW, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        },
                 ) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = iconTint.copy(alpha = 0.65f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (field.text.isEmpty()) {
-                            Text(
-                                text = "Search or enter website",
-                                fontSize = 15.sp,
-                                color = iconTint.copy(alpha = 0.55f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        BasicTextField(
-                            value = field,
-                            onValueChange = { field = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = iconTint, fontSize = 15.sp),
-                            cursorBrush = SolidColor(colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    if (field.text.isNotBlank()) submitQuery(field.text)
-                                    else dismissWithKeyboard()
-                                },
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester),
+                    LiquidGlassPill(
+                        backdrop = backdrop,
+                        isDark = isDark,
+                        blurEnabled = blurEnabled,
+                        blurIntensity = blurIntensity,
+                        liquidGlassEnabled = liquidGlassEnabled,
+                        height = 50.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Spacer(Modifier.width(if (searchMorph < 0.25f) 0.dp else 6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = iconTint.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp),
                         )
-                    }
-                    if (field.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = { field = TextFieldValue("") },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
-                                tint = iconTint.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { submitQuery(field.text) },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowForward,
-                                contentDescription = "Go",
-                                tint = colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (searchMorph > 0.08f) {
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer { alpha = textRevealAlpha },
+                            ) {
+                                if (field.text.isEmpty()) {
+                                    Text(
+                                        text = "Search or enter website",
+                                        fontSize = 15.sp,
+                                        color = iconTint.copy(alpha = 0.55f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = field,
+                                    onValueChange = { field = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = iconTint, fontSize = 15.sp),
+                                    cursorBrush = SolidColor(colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                    keyboardActions = KeyboardActions(
+                                        onGo = {
+                                            if (field.text.isNotBlank()) submitQuery(field.text)
+                                            else dismissWithKeyboard()
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester),
+                                )
+                            }
+                            if (field.text.isNotEmpty() && textRevealAlpha > 0.2f) {
+                                IconButton(
+                                    onClick = { field = TextFieldValue("") },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .graphicsLayer { alpha = textRevealAlpha },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = iconTint.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { submitQuery(field.text) },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .graphicsLayer { alpha = textRevealAlpha },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowForward,
+                                        contentDescription = "Go",
+                                        tint = colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                // Right circular cancel × button (matches Safari video)
+                // Right circular cancel × button (pops in smoothly as Search bar expands)
                 LiquidGlassPill(
                     backdrop = backdrop,
                     isDark = isDark,
@@ -289,8 +374,14 @@ fun AddressEditorOverlay(
                     height = 50.dp,
                     modifier = Modifier
                         .size(50.dp)
+                        .graphicsLayer {
+                            val s = 0.4f + 0.6f * closePop
+                            scaleX = s
+                            scaleY = s
+                            alpha = closePop.coerceIn(0f, 1f)
+                        }
                         .clip(CircleShape)
-                        .clickable {
+                        .clickable(enabled = state.addressEditorOpen) {
                             haptics.tick()
                             dismissWithKeyboard()
                         },

@@ -261,6 +261,11 @@ private fun StriderRoot(
         animationSpec = GlassMotion.arcBounds(overlayActive),
         label = "depthProgress",
     )
+    val searchMorph by animateFloatAsState(
+        targetValue = if (state.addressEditorOpen) 1f else 0f,
+        animationSpec = GlassMotion.arcBounds(state.addressEditorOpen),
+        label = "searchMorph",
+    )
 
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -525,8 +530,8 @@ private fun StriderRoot(
         // 3-piece floating nav bar: [ Search ]  [ Home | Tabs ]  [ Menu ]
         AnimatedVisibility(
             visible = barsVisible && !state.addressEditorOpen,
-            enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
-            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
+            enter = fadeIn(tween(170)),
+            exit = fadeOut(tween(100)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -694,23 +699,8 @@ private fun StriderRoot(
             )
         }
 
-        // Safari-style bottom floating search bar (rises directly above keyboard over dimmed + scaled page)
-        AnimatedVisibility(
-            visible = state.addressEditorOpen,
-            enter = slideInVertically(
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) { it } + fadeIn(tween(140)),
-            exit = slideOutVertically(
-                animationSpec = spring(
-                    dampingRatio = 0.90f,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            ) { it } + fadeOut(tween(120)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        // Safari-style bottom floating search bar (morphs smoothly from the bottom-left Search icon)
+        if (state.addressEditorOpen || searchMorph > 0.01f) {
             AddressEditorOverlay(
                 state = state,
                 viewModel = viewModel,
@@ -719,6 +709,7 @@ private fun StriderRoot(
                 blurEnabled = s.blurEnabled,
                 blurIntensity = s.blurIntensity,
                 liquidGlassEnabled = s.floatingBottomBar && s.liquidGlassEnabled,
+                searchMorph = searchMorph,
                 onDismiss = { viewModel.setAddressEditorOpen(false) },
             )
         }
