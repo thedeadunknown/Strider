@@ -404,6 +404,36 @@ private fun StriderRoot(
             )
         }
 
+        // Right-anchored Kyant0 liquid glass Menu popup (sits behind the bottom nav bar so the × button stays crisp)
+        AnimatedVisibility(
+            visible = state.menuSheetOpen,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 8 },
+            exit = fadeOut(tween(130)) + slideOutVertically(tween(160)) { it / 8 },
+        ) {
+            BrowserMenuSheet(
+                state = state,
+                viewModel = viewModel,
+                backdrop = activeGlassBackdrop,
+                blurEnabled = s.blurEnabled,
+                blurIntensity = s.blurIntensity,
+                liquidGlassEnabled = s.liquidGlassEnabled,
+                onDismiss = { viewModel.setMenuSheetOpen(false) },
+                onOpenBookmarks = {
+                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
+                    librarySection = 0
+                    libraryOpen = true
+                },
+                onOpenHistory = {
+                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
+                    librarySection = 1
+                    libraryOpen = true
+                },
+                onOpenScripts = { scriptsOpen = true },
+                onOpenSettings = { settingsOpen = true },
+                onOpenTheme = { themeOpen = true },
+            )
+        }
+
         // 3-piece floating nav bar: [ Search ]  [ Home | Tabs ]  [ Menu ]
         AnimatedVisibility(
             visible = barsVisible,
@@ -488,16 +518,16 @@ private fun StriderRoot(
                     }
                 }
 
-                // Right circle: Menu
+                // Right circle: Menu (morphs to Close × while menu is open)
                 FloatingCircleActionButton(
-                    icon = Icons.Rounded.Menu,
-                    contentDescription = "Menu",
+                    icon = if (state.menuSheetOpen) Icons.Rounded.Close else Icons.Rounded.Menu,
+                    contentDescription = if (state.menuSheetOpen) "Close menu" else "Menu",
                     backdrop = activeGlassBackdrop,
                     isDark = isDark,
                     blurEnabled = s.blurEnabled,
                     blurIntensity = s.blurIntensity,
                     liquidGlassEnabled = useLens,
-                    tint = if (state.menuSheetOpen) accentColor else if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+                    tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
                     onClick = {
                         haptics.tick()
                         viewModel.setMenuSheetOpen(!state.menuSheetOpen)
@@ -606,35 +636,6 @@ private fun StriderRoot(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        }
-        // Via-style rounded bottom Menu sheet
-        AnimatedVisibility(
-            visible = state.menuSheetOpen,
-            enter = fadeIn(tween(150)) + slideInVertically(tween(220)) { it / 2 },
-            exit = fadeOut(tween(130)) + slideOutVertically(tween(180)) { it / 2 },
-        ) {
-            BrowserMenuSheet(
-                state = state,
-                viewModel = viewModel,
-                onDismiss = { viewModel.setMenuSheetOpen(false) },
-                onOpenBookmarks = {
-                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
-                    librarySection = 0
-                    libraryOpen = true
-                },
-                onOpenHistory = {
-                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
-                    librarySection = 1
-                    libraryOpen = true
-                },
-                onOpenScripts = { scriptsOpen = true },
-                onOpenSettings = { settingsOpen = true },
-                onOpenTheme = { themeOpen = true },
-                onExitApp = {
-                    viewModel.onAppExit()
-                    (context as? Activity)?.finishAndRemoveTask()
-                },
-            )
         }
     }
 

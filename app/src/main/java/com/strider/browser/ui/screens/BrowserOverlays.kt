@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,54 +22,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import com.strider.browser.ui.components.StatusTagMiuix
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddBox
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FindInPage
-import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.ui.text.style.TextAlign
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,6 +63,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
@@ -94,16 +74,26 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.strider.browser.data.AdBlocker
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.RoundedRectangle
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.ui.components.rememberAppHaptics
+import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 fun AddressEditorOverlay(
@@ -357,49 +347,81 @@ fun FindInPageBar(
     }
 }
 
-private data class MenuActionItem(
+private data class MenuRowItem(
     val icon: ImageVector,
     val label: String,
     val active: Boolean = false,
     val onClick: () -> Unit,
 )
 
-/** Via-browser style rounded bottom Menu sheet with 5x2 swipeable icon grid + Exit/Collapse row. */
+/**
+ * Right-anchored popup menu using the EXACT same Kyant0 Liquid Glass rendering pipeline
+ * (vibrancy, blur, lens refraction, specular Highlight, Shadow) as the floating nav bar.
+ */
 @Composable
 fun BrowserMenuSheet(
     state: BrowserUiState,
     viewModel: StriderViewModel,
+    backdrop: Backdrop?,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
     onDismiss: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenScripts: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTheme: () -> Unit,
-    onExitApp: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val haptics = rememberAppHaptics()
-    val isDark = com.strider.browser.ui.theme.LocalIsDarkTheme.current
+    val isDark = LocalIsDarkTheme.current
+    val isLightTheme = !isDark
     val tab = state.activeTab
     val bookmarked = viewModel.isBookmarked(tab.url)
-    val host = AdBlocker.normalizeHost(tab.host)
-    val hostAllowed = host.isNotEmpty() && state.settings.allowlistedHosts.contains(host)
-    val menuPager = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val blurRadius = (blurIntensity * 5f / 9f).coerceAtLeast(1f)
+    val containerColor = when {
+        backdrop == null -> if (isLightTheme) Color(0xFFF6F6F8).copy(alpha = 0.92f) else Color(0xFF1A1A1E).copy(alpha = 0.92f)
+        !blurEnabled -> if (isLightTheme) Color(0xFFFFFFFF) else Color(0xFF1C1C1E)
+        isLightTheme -> Color(0xFFFAFAFA).copy(alpha = 0.62f)
+        else -> Color(0xFF141416).copy(alpha = 0.64f)
+    }
+    val fgTint = if (isLightTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val dividerColor = if (isLightTheme) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.12f)
 
-    val page1 = listOf(
-        MenuActionItem(
-            icon = if (isDark) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
-            label = if (isDark) "Day mode" else "Night mode",
+    val openDownloads = {
+        haptics.tap()
+        onDismiss()
+        runCatching {
+            ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        }.onFailure {
+            viewModel.showNotice("No downloads app found", isError = true)
+        }
+        Unit
+    }
+
+    val rows = listOf(
+        MenuRowItem(
+            icon = Icons.Rounded.AddBox,
+            label = "New tab",
             onClick = {
-                haptics.tick()
-                viewModel.setThemeMode(
-                    if (isDark) com.strider.browser.model.ThemeMode.LIGHT
-                    else com.strider.browser.model.ThemeMode.DARK,
-                )
+                haptics.tap()
+                viewModel.newTab(incognito = false)
+                onDismiss()
             },
         ),
-        MenuActionItem(
-            icon = Icons.Rounded.StarOutline,
+        MenuRowItem(
+            icon = Icons.Rounded.VisibilityOff,
+            label = "New Incognito tab",
+            active = tab.isIncognito,
+            onClick = {
+                haptics.tap()
+                viewModel.newTab(incognito = true)
+                onDismiss()
+            },
+        ),
+        MenuRowItem(
+            icon = Icons.Rounded.Bookmarks,
             label = "Bookmarks",
             onClick = {
                 haptics.tap()
@@ -407,7 +429,7 @@ fun BrowserMenuSheet(
                 onOpenBookmarks()
             },
         ),
-        MenuActionItem(
+        MenuRowItem(
             icon = Icons.Rounded.History,
             label = "History",
             onClick = {
@@ -416,30 +438,30 @@ fun BrowserMenuSheet(
                 onOpenHistory()
             },
         ),
-        MenuActionItem(
+        MenuRowItem(
             icon = Icons.Rounded.FileDownload,
             label = "Downloads",
+            onClick = openDownloads,
+        ),
+        MenuRowItem(
+            icon = Icons.Rounded.Extension,
+            label = "Scripts & CSS",
             onClick = {
                 haptics.tap()
                 onDismiss()
-                runCatching {
-                    ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-                }.onFailure {
-                    viewModel.showNotice("No downloads app found", isError = true)
-                }
+                onOpenScripts()
             },
         ),
-        MenuActionItem(
-            icon = Icons.Rounded.VisibilityOff,
-            label = "Incognito\nmode",
-            active = tab.isIncognito,
+        MenuRowItem(
+            icon = Icons.Rounded.Palette,
+            label = "Customize",
             onClick = {
                 haptics.tap()
-                viewModel.newTab(incognito = true)
                 onDismiss()
+                onOpenTheme()
             },
         ),
-        MenuActionItem(
+        MenuRowItem(
             icon = Icons.Rounded.Share,
             label = "Share",
             onClick = {
@@ -457,21 +479,16 @@ fun BrowserMenuSheet(
                 }
             },
         ),
-        MenuActionItem(
-            icon = if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd,
-            label = if (bookmarked) "Bookmarked" else "Add bookmark",
-            active = bookmarked,
+        MenuRowItem(
+            icon = Icons.Rounded.FindInPage,
+            label = "Find in page",
             onClick = {
-                haptics.confirm()
-                if (!tab.isStartPage) {
-                    viewModel.toggleCurrentBookmark()
-                } else {
-                    viewModel.showNotice("Open a website to bookmark")
-                }
+                haptics.tap()
                 onDismiss()
+                viewModel.openFind()
             },
         ),
-        MenuActionItem(
+        MenuRowItem(
             icon = Icons.Rounded.DesktopWindows,
             label = "Desktop site",
             active = tab.desktopMode,
@@ -481,16 +498,7 @@ fun BrowserMenuSheet(
                 onDismiss()
             },
         ),
-        MenuActionItem(
-            icon = Icons.Rounded.Build,
-            label = "Tools",
-            onClick = {
-                haptics.tap()
-                onDismiss()
-                onOpenScripts()
-            },
-        ),
-        MenuActionItem(
+        MenuRowItem(
             icon = MiuixIcons.Symbol.AppSettings.toImageVector(),
             label = "Settings",
             onClick = {
@@ -501,118 +509,43 @@ fun BrowserMenuSheet(
         ),
     )
 
-    val page2 = listOf(
-        MenuActionItem(
-            icon = Icons.Rounded.FindInPage,
-            label = "Find in page",
-            onClick = {
-                haptics.tap()
-                onDismiss()
-                viewModel.openFind()
-            },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.Contrast,
-            label = "Force dark",
-            active = state.settings.forceDarkWeb,
-            onClick = {
-                haptics.tick()
-                viewModel.setForceDarkWeb(!state.settings.forceDarkWeb)
-                onDismiss()
-            },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.Shield,
-            label = if (hostAllowed) "Shield off" else "Ad shield",
-            active = !hostAllowed && state.settings.adBlockEnabled,
-            onClick = {
-                haptics.confirm()
-                if (!tab.isStartPage) viewModel.toggleAllowlistForCurrentHost()
-                else viewModel.setAdBlockEnabled(!state.settings.adBlockEnabled)
-                onDismiss()
-            },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.ContentCopy,
-            label = "Copy URL",
-            onClick = {
-                haptics.tap()
-                if (!tab.isStartPage) {
-                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
-                    viewModel.showNotice("URL copied")
-                } else {
-                    viewModel.showNotice("Open a website first")
+    val panelModifier = if (backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { RoundedRectangle(28.dp) },
+            effects = {
+                if (blurEnabled) {
+                    vibrancy()
+                    blur(blurRadius.dp.toPx())
                 }
-                onDismiss()
+                if (liquidGlassEnabled) {
+                    lens(20f.dp.toPx(), 24f.dp.toPx())
+                }
             },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.Refresh,
-            label = "Reload",
-            onClick = {
-                haptics.tap()
-                viewModel.reloadOrStop()
-                onDismiss()
+            highlight = {
+                if (liquidGlassEnabled) Highlight.Default
+                else Highlight.Default.copy(alpha = 0.25f)
             },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.Add,
-            label = "New tab",
-            onClick = {
-                haptics.tap()
-                viewModel.newTab(incognito = false)
-                onDismiss()
+            shadow = {
+                Shadow(
+                    radius = 22.dp,
+                    color = Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.48f),
+                )
             },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.Palette,
-            label = "Theme",
-            onClick = {
-                haptics.tap()
-                onDismiss()
-                onOpenTheme()
-            },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.HideImage,
-            label = "No images",
-            active = !state.settings.loadImages,
-            onClick = {
-                haptics.tick()
-                viewModel.setLoadImages(!state.settings.loadImages)
-                onDismiss()
-            },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.DeleteOutline,
-            label = "Clear data",
-            onClick = {
-                haptics.confirm()
-                viewModel.clearBrowsingData(includeHistory = true)
-                onDismiss()
-            },
-        ),
-        MenuActionItem(
-            icon = Icons.Rounded.Home,
-            label = "Start page",
-            onClick = {
-                haptics.tap()
-                viewModel.goHome()
-                onDismiss()
-            },
-        ),
-    )
-
-    val pages = listOf(page1, page2)
-    val rimColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+            onDrawSurface = { drawRect(containerColor) },
+        )
+    } else {
+        Modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(containerColor)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed backdrop tap-to-dismiss
+        // Subtle tap-to-dismiss scrim (leaves bottom nav bar crisp underneath)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.30f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -620,229 +553,133 @@ fun BrowserMenuSheet(
                 ),
         )
 
-        // Floating Miuix / KernelSU v3.3.2 squircle bottom sheet
+        // Anchored right above the Menu circle button
         Column(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .widthIn(max = 460.dp)
-                .fillMaxWidth()
-                .squircleClip(32.dp)
-                .background(colorScheme.surfaceContainer)
-                .squircleBorder(1.dp, rimColor, 32.dp)
+                .padding(end = 16.dp, bottom = 88.dp)
+                .width(260.dp)
+                .then(panelModifier)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 )
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(top = 6.dp, bottom = 10.dp),
         ) {
-            // Subtle drag handle
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f)),
-            )
-
-            // TrueColorOS / KSU style header row with StatusTagMiuix + GlassIconButtons
+            // Top 4-icon action bar: Forward | Bookmark | Downloads | Reload
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (tab.isStartPage) "Strider" else tab.host,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        val (tagLabel, tagBg, tagFg) = when {
-                            tab.isIncognito -> Triple("Private", colorScheme.tertiaryContainer, colorScheme.onTertiaryContainer)
-                            hostAllowed -> Triple("Paused", colorScheme.surfaceVariant, colorScheme.onSurfaceVariantSummary)
-                            state.settings.adBlockEnabled -> Triple("Shielded", colorScheme.primary.copy(alpha = 0.16f), colorScheme.primary)
-                            else -> Triple("Off", colorScheme.surfaceVariant, colorScheme.onSurfaceVariantSummary)
-                        }
-                        StatusTagMiuix(
-                            label = tagLabel,
-                            backgroundColor = tagBg,
-                            contentColor = tagFg,
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (tab.isStartPage) {
-                            "${state.settings.totalAdsBlocked} ads & trackers blocked overall"
-                        } else {
-                            "${tab.blockedCount} blocked on this tab"
-                        },
-                        fontSize = 12.5.sp,
-                        color = colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                GlassIconButton(
-                    onClick = {
-                        haptics.confirm()
-                        onDismiss()
-                        onExitApp()
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PowerSettingsNew,
-                        contentDescription = "Exit Strider",
-                        tint = colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                GlassIconButton(
+                IconButton(
                     onClick = {
                         haptics.tap()
-                        onDismiss()
+                        viewModel.goForward()
                     },
+                    enabled = tab.canGoForward,
+                    modifier = Modifier.size(44.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Close menu",
-                        tint = colorScheme.onSurface,
+                        imageVector = Icons.Rounded.ArrowBackIosNew,
+                        contentDescription = "Forward",
+                        tint = fgTint.copy(alpha = if (tab.canGoForward) 1f else 0.35f),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { scaleX = -1f },
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptics.confirm()
+                        if (!tab.isStartPage) {
+                            viewModel.toggleCurrentBookmark()
+                        } else {
+                            viewModel.showNotice("Open a website to bookmark")
+                        }
+                    },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = if (bookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = if (bookmarked) "Remove bookmark" else "Add bookmark",
+                        tint = if (bookmarked) colorScheme.primary else fgTint,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(
+                    onClick = openDownloads,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileDownload,
+                        contentDescription = "Downloads",
+                        tint = fgTint,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        viewModel.reloadOrStop()
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = if (tab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                        contentDescription = if (tab.isLoading) "Stop" else "Reload",
+                        tint = fgTint,
                         modifier = Modifier.size(22.dp),
                     )
                 }
             }
 
-            // Grouped Miuix squircle action card with 2-page swipeable 5x2 grid
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 24.dp,
-                colors = CardDefaults.defaultColors(
-                    color = colorScheme.surface.copy(alpha = if (isDark) 0.58f else 0.72f),
-                ),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .height(0.5.dp)
+                    .background(dividerColor),
+            )
+
+            // Vertical icon + label action rows
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                ) {
-                    HorizontalPager(
-                        state = menuPager,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { pageIndex ->
-                        val items = pages[pageIndex]
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items.chunked(5).forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                ) {
-                                    rowItems.forEach { item ->
-                                        MiuixMenuTile(
-                                            item = item,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    repeat(5 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // Animated pill pager indicator
+                rows.forEach { item ->
+                    val tint = if (item.active) colorScheme.primary else fgTint
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = item.onClick)
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        repeat(pages.size) { idx ->
-                            val selected = menuPager.currentPage == idx
-                            val pillWidth by animateDpAsState(if (selected) 18.dp else 6.dp)
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 3.dp)
-                                    .size(width = pillWidth, height = 5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) colorScheme.primary
-                                        else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
-                                    ),
-                            )
-                        }
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = tint,
+                            modifier = Modifier.size(21.dp),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            text = item.label,
+                            fontSize = 15.sp,
+                            fontWeight = if (item.active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MiuixMenuTile(
-    item: MenuActionItem,
-    modifier: Modifier = Modifier,
-) {
-    val iconBg = if (item.active) {
-        colorScheme.primary.copy(alpha = 0.16f)
-    } else {
-        colorScheme.surfaceContainer
-    }
-    val iconBorder = if (item.active) {
-        colorScheme.primary.copy(alpha = 0.45f)
-    } else {
-        Color.Transparent
-    }
-    val tint = if (item.active) colorScheme.primary else colorScheme.onSurface
-    Column(
-        modifier = modifier
-            .squircleClip(16.dp)
-            .clickable(onClick = item.onClick)
-            .padding(vertical = 4.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .squircleClip(15.dp)
-                .background(iconBg)
-                .squircleBorder(1.dp, iconBorder, 15.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = item.icon,
-                contentDescription = item.label,
-                tint = tint,
-                modifier = Modifier.size(21.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = item.label,
-            fontSize = 10.5.sp,
-            lineHeight = 12.5.sp,
-            fontWeight = if (item.active) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (item.active) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
