@@ -117,6 +117,12 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.RoundedRectangle
 import com.strider.browser.data.AdBlocker
 import com.strider.browser.data.StriderDownloader
 import com.strider.browser.model.DownloadItem
@@ -215,6 +221,7 @@ private fun StriderRoot(
         downloadsOpen = true
     }
     val canHandleBack = customVideoView != null ||
+        viewModel.pendingDownload != null ||
         state.menuSheetOpen ||
         state.addressEditorOpen ||
         state.findState.active ||
@@ -234,6 +241,7 @@ private fun StriderRoot(
                 customVideoView = null
                 customVideoCallback = null
             }
+            viewModel.pendingDownload != null -> viewModel.cancelPendingDownload()
             state.menuSheetOpen -> viewModel.setMenuSheetOpen(false)
             state.addressEditorOpen -> viewModel.setAddressEditorOpen(false)
             state.findState.active -> viewModel.closeFind()
@@ -306,20 +314,25 @@ private fun StriderRoot(
         }
     }
 
-    // Auto-collapse download popup into the Download icon after 3 seconds.
+    // Auto-collapse download popup into the Download icon 3 seconds after starting (never while confirming).
+    val pendingConfirmItem = viewModel.pendingDownload
     val popupEvent = viewModel.activeDownloadPopup
-    LaunchedEffect(popupEvent) {
-        if (popupEvent != null) {
+    LaunchedEffect(popupEvent, pendingConfirmItem) {
+        if (pendingConfirmItem == null && popupEvent != null) {
             kotlinx.coroutines.delay(3000L)
             viewModel.dismissDownloadPopup()
         }
     }
-    val popupDownloadItem = popupEvent?.let { (id, _) ->
+    val activePopupItem = popupEvent?.let { (id, _) ->
         state.downloads.firstOrNull { it.id == id }
     }
+    val popupDownloadItem = pendingConfirmItem ?: activePopupItem
+    val isPopupConfirmMode = pendingConfirmItem != null
     var lastPopupDownloadItem by remember { mutableStateOf<DownloadItem?>(null) }
+    var lastPopupConfirmMode by remember { mutableStateOf(false) }
     if (popupDownloadItem != null) {
         lastPopupDownloadItem = popupDownloadItem
+        lastPopupConfirmMode = isPopupConfirmMode
     }
     val downloadPopupVisible = popupDownloadItem != null && !downloadsOpen && !state.addressEditorOpen && !state.menuSheetOpen
     val downloadPopupProgress by animateFloatAsState(
@@ -731,8 +744,11 @@ private fun StriderRoot(
             )
         }
 
-        // Downloads popup: bursts out of the address bar Download icon, stays 3s, then collapses back into it
+        // Downloads popup: bursts out of Download icon for confirmation (Download/Cancel),
+        // then stays 3s while downloading (with Cancel × icon) before collapsing back into it.
         val renderPopupItem = popupDownloadItem ?: lastPopupDownloadItem
+        val renderConfirmMode = if (popupDownloadItem != null) isPopupConfirmMode else lastPopupConfirmMode
+        val targetPopupHeight = if (renderConfirmMode) 104.dp else 56.dp
         if (renderPopupItem != null && (downloadPopupVisible || downloadPopupProgress > 0.01f)) {
             Box(
                 modifier = Modifier
@@ -744,7 +760,7 @@ private fun StriderRoot(
                         bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 144.dp else 88.dp,
                     )
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(targetPopupHeight)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInRoot()
                         if (!b.isEmpty) popupRestingBounds = b
@@ -762,16 +778,32 @@ private fun StriderRoot(
             ) {
                 DownloadStartedPopup(
                     item = renderPopupItem,
+                    isConfirmMode = renderConfirmMode,
                     morphProgress = downloadPopupProgress,
                     backdrop = navGlassBackdrop,
                     isDark = isDark,
                     blurEnabled = s.blurEnabled,
                     blurIntensity = s.blurIntensity,
                     liquidGlassEnabled = s.floatingBottomBar && s.liquidGlassEnabled,
+                    onConfirmDownload = {
+                        haptics.confirm()
+                        viewModel.confirmPendingDownload()
+                    },
+                    onCancelDownload = {
+                        haptics.tick()
+                        if (renderConfirmMode) {
+                            viewModel.cancelPendingDownload()
+                        } else {
+                            viewModel.cancelDownload(renderPopupItem.id)
+                            viewModel.dismissDownloadPopup()
+                        }
+                    },
                     onClick = {
-                        haptics.tap()
-                        viewModel.dismissDownloadPopup()
-                        downloadsOpen = true
+                        if (!renderConfirmMode) {
+                            haptics.tap()
+                            viewModel.dismissDownloadPopup()
+                            downloadsOpen = true
+                        }
                     },
                 )
             }
@@ -1139,12 +1171,15 @@ private fun DownloadIconWithProgress(
 @Composable
 private fun DownloadStartedPopup(
     item: DownloadItem,
+    isConfirmMode: Boolean,
     morphProgress: Float,
     backdrop: com.kyant.backdrop.Backdrop?,
     isDark: Boolean,
     blurEnabled: Boolean,
     blurIntensity: Int,
     liquidGlassEnabled: Boolean,
+    onConfirmDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
     onClick: () -> Unit,
 ) {
     val fgTint = if (isDark) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
@@ -1155,9 +1190,14 @@ private fun DownloadStartedPopup(
         null
     }
     val pct = knownProgress?.let { (it * 100f).toInt() }
-    val statusLine = when (item.status) {
-        DownloadStatus.COMPLETED -> "Downloaded · ${StriderDownloader.formatBytes(item.downloadedBytes)}"
-        DownloadStatus.FAILED -> item.errorMessage.ifBlank { "Download failed" }
+    val hostLabel = remember(item.url) {
+        runCatching { Uri.parse(item.url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+    }
+    val statusLine = when {
+        isConfirmMode -> hostLabel.ifBlank { item.mimeType }
+        item.status == DownloadStatus.COMPLETED -> "Downloaded · ${StriderDownloader.formatBytes(item.downloadedBytes)}"
+        item.status == DownloadStatus.FAILED -> item.errorMessage.ifBlank { "Download failed" }
+        item.status == DownloadStatus.CANCELLED -> "Cancelled"
         else -> buildString {
             append(if (item.downloadedBytes > 0L) "Downloading · " else "Starting download…")
             if (item.downloadedBytes > 0L) {
@@ -1171,6 +1211,14 @@ private fun DownloadStartedPopup(
     }
     val contentReveal = ((morphProgress - 0.25f) / 0.55f).coerceIn(0f, 1f)
     val p = morphProgress.coerceAtLeast(0f)
+    val targetH = if (isConfirmMode) 104f else 56f
+    val cornerDp = if (isConfirmMode) (17f + 7f * p.coerceIn(0f, 1f)).dp else ((34f + 22f * p.coerceIn(0f, 1f)) / 2f).dp
+    val surfaceTint = if (isDark) {
+        Color(0xFF1C1C1E).copy(alpha = if (blurEnabled) 0.72f else 0.96f)
+    } else {
+        Color(0xFFF6F6F8).copy(alpha = if (blurEnabled) 0.78f else 0.96f)
+    }
+    val blurRadius = (blurIntensity * 2.5f).coerceIn(10f, 24f)
 
     Box(
         modifier = Modifier
@@ -1182,7 +1230,7 @@ private fun DownloadStartedPopup(
                     .roundToInt()
                     .coerceIn(minW, (fullW * 1.02f).roundToInt())
                 val minH = 34.dp.roundToPx()
-                val fullH = 56.dp.roundToPx()
+                val fullH = targetH.dp.roundToPx()
                 val curH = (minH + (fullH - minH) * p)
                     .roundToInt()
                     .coerceIn(minH, (fullH * 1.04f).roundToInt())
@@ -1197,61 +1245,156 @@ private fun DownloadStartedPopup(
                 }
             },
     ) {
-        LiquidGlassPill(
-            backdrop = backdrop,
-            isDark = isDark,
-            blurEnabled = blurEnabled,
-            blurIntensity = blurIntensity,
-            liquidGlassEnabled = liquidGlassEnabled,
-            height = (34f + 22f * p.coerceIn(0f, 1.04f)).dp,
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(enabled = morphProgress > 0.4f, onClick = onClick),
-        ) {
-            if (morphProgress > 0.12f) {
-                Spacer(Modifier.width(4.dp))
-            }
-            DownloadIconWithProgress(
-                isDownloading = item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED,
-                progress = knownProgress,
-                iconTint = fgTint,
-            )
-            if (morphProgress > 0.22f) {
-                Spacer(Modifier.width(10.dp))
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer { alpha = contentReveal },
+        val cardContent: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (isConfirmMode) 14.dp else 10.dp, vertical = if (isConfirmMode) 10.dp else 0.dp),
+                verticalArrangement = if (isConfirmMode) Arrangement.SpaceBetween else Arrangement.Center,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = item.fileName,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fgTint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    DownloadIconWithProgress(
+                        isDownloading = !isConfirmMode && (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED),
+                        progress = knownProgress,
+                        iconTint = fgTint,
                     )
-                    Text(
-                        text = statusLine,
-                        fontSize = 11.5.sp,
-                        color = subTint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (morphProgress > 0.22f) {
+                        Spacer(Modifier.width(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer { alpha = contentReveal },
+                        ) {
+                            Text(
+                                text = item.fileName,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = statusLine,
+                                fontSize = 11.5.sp,
+                                color = subTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (!isConfirmMode) {
+                            if (pct != null && item.status != DownloadStatus.COMPLETED) {
+                                Text(
+                                    text = "$pct%",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.primary,
+                                    modifier = Modifier
+                                        .graphicsLayer { alpha = contentReveal }
+                                        .padding(start = 6.dp, end = 2.dp),
+                                )
+                            }
+                            if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED) {
+                                IconButton(
+                                    onClick = onCancelDownload,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .graphicsLayer { alpha = contentReveal },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Cancel download",
+                                        tint = subTint,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                if (pct != null && item.status != DownloadStatus.COMPLETED) {
-                    Text(
-                        text = "$pct%",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.primary,
+
+                if (isConfirmMode && morphProgress > 0.28f) {
+                    Row(
                         modifier = Modifier
-                            .graphicsLayer { alpha = contentReveal }
-                            .padding(start = 8.dp, end = 6.dp),
-                    )
-                } else {
-                    Spacer(Modifier.width(6.dp))
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = contentReveal },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(fgTint.copy(alpha = 0.10f))
+                                .clickable(onClick = onCancelDownload)
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = fgTint,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colorScheme.primary)
+                                .clickable(onClick = onConfirmDownload)
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = "Download",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                    }
                 }
+            }
+        }
+
+        if (isConfirmMode) {
+            val shapeMod = if (backdrop != null && blurEnabled) {
+                Modifier.drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { RoundedRectangle(cornerDp) },
+                    effects = {
+                        vibrancy()
+                        blur(blurRadius.dp.toPx())
+                    },
+                    highlight = { Highlight.Default.copy(alpha = 0.16f) },
+                    shadow = {
+                        Shadow(
+                            radius = 18.dp,
+                            color = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
+                        )
+                    },
+                    onDrawSurface = { drawRect(surfaceTint) },
+                )
+            } else {
+                Modifier
+                    .clip(RoundedCornerShape(cornerDp))
+                    .background(surfaceTint)
+            }
+            Box(modifier = Modifier.fillMaxSize().then(shapeMod)) {
+                cardContent()
+            }
+        } else {
+            LiquidGlassPill(
+                backdrop = backdrop,
+                isDark = isDark,
+                blurEnabled = blurEnabled,
+                blurIntensity = blurIntensity,
+                liquidGlassEnabled = liquidGlassEnabled,
+                height = (34f + 22f * p.coerceIn(0f, 1.04f)).dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(enabled = morphProgress > 0.4f, onClick = onClick),
+            ) {
+                cardContent()
             }
         }
     }
@@ -1322,7 +1465,7 @@ private fun BrowserWebView(
                         if (registered.isFailure) { /* fallback runs in onPageStarted */ }
                     }
                     setDownloadListener { url, ua, cd, mime, _ ->
-                        viewModel.enqueueDownload(url, ua, cd, mime, referer = this.url.orEmpty())
+                        viewModel.requestDownloadConfirmation(url, ua, cd, mime, referer = this.url.orEmpty())
                     }
                     setFindListener { activeOrdinal, numberOfMatches, _ ->
                         viewModel.onFindMatches(activeOrdinal, numberOfMatches)

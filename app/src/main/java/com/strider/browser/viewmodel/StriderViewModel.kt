@@ -67,6 +67,9 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     var activeDownloadPopup by mutableStateOf<Pair<String, Long>?>(null)
         private set
 
+    var pendingDownload by mutableStateOf<DownloadItem?>(null)
+        private set
+
     var uiState by mutableStateOf(loadInitialState())
         private set
 
@@ -752,6 +755,45 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             store.saveHistory(emptyList())
         }
         showNotice("Browsing data cleared")
+    }
+
+    fun requestDownloadConfirmation(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String,
+        referer: String = "",
+    ) {
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            showNotice("Blob downloads are not supported yet", isError = true)
+            return
+        }
+        val fileName = StriderDownloader.guessFileName(url, contentDisposition, mimeType)
+        val resolvedMime = StriderDownloader.resolveMimeType(fileName, mimeType)
+        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
+        pendingDownload = DownloadItem(
+            url = url,
+            fileName = fileName,
+            mimeType = resolvedMime,
+            userAgent = userAgent,
+            cookie = cookie,
+            referer = referer,
+            status = DownloadStatus.QUEUED,
+        )
+    }
+
+    fun cancelPendingDownload() {
+        pendingDownload = null
+    }
+
+    fun confirmPendingDownload() {
+        val item = pendingDownload ?: return
+        pendingDownload = null
+        val next = listOf(item) + uiState.downloads
+        uiState = uiState.copy(downloads = next)
+        store.saveDownloads(next)
+        activeDownloadPopup = item.id to System.currentTimeMillis()
+        startDownloadJob(item)
     }
 
     fun enqueueDownload(
