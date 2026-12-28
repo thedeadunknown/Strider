@@ -244,7 +244,7 @@ fun TabsScreen(
                                             Image(
                                                 bitmap = preview,
                                                 contentDescription = labelText,
-                                                contentScale = ContentScale.Crop,
+                                                contentScale = ContentScale.FillWidth,
                                                 alignment = Alignment.TopCenter,
                                                 modifier = Modifier.fillMaxSize(),
                                             )

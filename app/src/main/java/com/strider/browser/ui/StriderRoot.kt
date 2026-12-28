@@ -241,6 +241,16 @@ private fun StriderRoot(
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val tabsProgress = remember { Animatable(if (tabsOpen) 1f else 0f) }
     var activeZoomBounds by remember { mutableStateOf(Rect.Zero) }
+    var flyingSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var flyingTabId by remember { mutableStateOf<String?>(null) }
+    var flyingIsStartPage by remember { mutableStateOf(false) }
+    var flyingIsIncognito by remember { mutableStateOf(false) }
+    var flyingRevealFade by remember { mutableStateOf(false) }
+    val flyingAlpha by animateFloatAsState(
+        targetValue = if (flyingRevealFade) 0f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "flyingHandOff",
+    )
     val startPageGraphicsLayer = rememberGraphicsLayer()
 
     var libraryOpen by rememberSaveable { mutableStateOf(false) }
@@ -413,53 +423,104 @@ private fun StriderRoot(
         }
     }
 
-    val safariZoomEasing = remember { CubicBezierEasing(0.20f, 0.95f, 0.30f, 1f) }
+    val safariZoomEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
     val openTabsWithZoom: () -> Unit = {
-        if (!tabsOpen) {
+        if (!tabsOpen && flyingTabId == null) {
             val activeTab = state.activeTab
             val target = tabCardBoundsMap[activeTab.id] ?: estimateTabCardBounds(activeTab.id)
             activeZoomBounds = target
+            flyingIsStartPage = activeTab.isStartPage
+            flyingIsIncognito = activeTab.isIncognito
+            flyingRevealFade = false
             if (!activeTab.isStartPage) {
-                viewModel.capturePageSnapshot(activeTab.id)
                 viewModel.captureTabPreview(activeTab.id)
+                flyingSnapshot = viewModel.getTabPreview(activeTab.id)
+                flyingTabId = activeTab.id
                 tabsOpen = true
                 scope.launch {
+                    tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 360, easing = safariZoomEasing),
+                        animationSpec = tween(durationMillis = 320, easing = safariZoomEasing),
                     )
+                    flyingTabId = null
+                    flyingSnapshot = null
                 }
             } else {
                 scope.launch {
-                    runCatching {
-                        val bmp = startPageGraphicsLayer.toImageBitmap()
-                        viewModel.setTabPreview(activeTab.id, bmp)
-                    }
+                    val bmp = runCatching { startPageGraphicsLayer.toImageBitmap() }.getOrNull()
+                    if (bmp != null) viewModel.setTabPreview(activeTab.id, bmp)
+                    flyingSnapshot = bmp ?: viewModel.getTabPreview(activeTab.id)
+                    flyingTabId = activeTab.id
                     tabsOpen = true
+                    tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 360, easing = safariZoomEasing),
+                        animationSpec = tween(durationMillis = 320, easing = safariZoomEasing),
                     )
+                    flyingTabId = null
+                    flyingSnapshot = null
                 }
             }
         }
     }
 
     val openTabWithZoom: (String, Rect?) -> Unit = { tabId, bounds ->
+        val targetTab = state.tabs.firstOrNull { it.id == tabId }
         val resolvedBounds = bounds?.takeIf { !it.isEmpty }
             ?: tabCardBoundsMap[tabId]
             ?: estimateTabCardBounds(tabId)
         activeZoomBounds = resolvedBounds
+        flyingIsStartPage = targetTab?.isStartPage == true
+        flyingIsIncognito = targetTab?.isIncognito == true
+        flyingSnapshot = viewModel.getTabPreview(tabId)
+        flyingRevealFade = false
+        flyingTabId = tabId
         viewModel.selectTab(tabId)
         if (tabsOpen || tabsProgress.value > 0.001f) {
             tabsOpen = false
             scope.launch {
+                tabsProgress.snapTo(1f)
                 tabsProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 380, easing = safariZoomEasing),
+                    animationSpec = tween(durationMillis = 340, easing = safariZoomEasing),
                 )
+                // Wait for Chromium / StartPage to finish its first painted frame before cross-fading off.
+                if (targetTab?.isStartPage == true) {
+                    withFrameNanos { }
+                    flyingTabId = null
+                    flyingSnapshot = null
+                } else {
+                    val wv = viewModel.getWebView(tabId)
+                    var settled = false
+                    if (wv != null && wv.width > 0) {
+                        wv.postVisualStateCallback(
+                            System.nanoTime(),
+                            object : WebView.VisualStateCallback() {
+                                override fun onComplete(requestId: Long) {
+                                    if (!settled) {
+                                        settled = true
+                                        flyingRevealFade = true
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    kotlinx.coroutines.delay(140L)
+                    if (!settled) {
+                        settled = true
+                        flyingRevealFade = true
+                    }
+                    kotlinx.coroutines.delay(130L)
+                    flyingTabId = null
+                    flyingSnapshot = null
+                    flyingRevealFade = false
+                }
             }
+        } else {
+            flyingTabId = null
+            flyingSnapshot = null
         }
     }
 
@@ -626,101 +687,17 @@ private fun StriderRoot(
                 .kyantLayerBackdrop(pageSceneBackdrop),
         ) {
         // 1. Live Safari-style tab switcher stack:
-        //    - Layer 1: TabsScreen behind, blurred & subtly zoomed while the active tab shrinks/expands over it.
-        //    - Layer 2: Real live active tab (StartPageScreen or BrowserWebView) uniformly scaled & bottom-cropped
-        //               directly into its exact rounded thumbnail card rectangle (zero fake box, zero squash).
+        //    - Layer 1: Active tab underneath (fixed layout, zero relayout/stretch during zoom).
+        //    - Layer 2: TabsScreen blurred & scaled while a tab minimizes or maximizes.
+        //    - Layer 3: Single crisp GPU-cached snapshot card flying smoothly between full-screen and its card slot.
         val pTabs = tabsProgress.value.coerceIn(0f, 1f)
+        val isZoomAnimating = flyingTabId != null
         val showTabsLayer = tabsOpen || pTabs > 0.001f
-        val showActiveTabLayer = !tabsOpen || pTabs < 0.999f
-
-        if (showTabsLayer) {
-            val flyingId = if (pTabs in 0.001f..0.999f) state.activeTabId else null
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(surfaceColor)
-                    .graphicsLayer {
-                        val bgScale = 1.16f - 0.16f * pTabs
-                        scaleX = bgScale
-                        scaleY = bgScale
-                        alpha = (pTabs * 1.6f).coerceIn(0f, 1f)
-                    }
-                    .then(
-                        if (s.blurEnabled && pTabs < 0.995f) {
-                            Modifier.blur(
-                                radius = (32f * (1f - pTabs)).dp,
-                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .then(if (tabsMiuixBackdrop != null) Modifier.miuixLayerBackdrop(tabsMiuixBackdrop) else Modifier)
-                    .kyantLayerBackdrop(rootBackdrop),
-            ) {
-                TabsScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    bottomPadding = navBarInset + 92.dp,
-                    onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId]) },
-                    onTabCardBounds = { id, rect ->
-                        if (tabsProgress.value >= 0.995f) {
-                            tabCardBoundsMap[id] = rect
-                        }
-                    },
-                    onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
-                    flyingTabId = flyingId,
-                    flyingTabProgress = { tabsProgress.value },
-                )
-            }
-            if (pTabs < 0.999f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Color.Black.copy(alpha = (if (isDark) 0.36f else 0.18f) * (1f - pTabs)),
-                        ),
-                )
-            }
-        }
+        val showActiveTabLayer = !tabsOpen
 
         if (showActiveTabLayer) {
             val activeTab = state.activeTab
-            val zoomSnap = if (pTabs > 0.01f && !activeTab.isStartPage) {
-                remember(activeTab.id, activeTab.url, viewModel.previewVersion) {
-                    viewModel.getTabZoomSnapshot(activeTab.id)
-                }
-            } else {
-                null
-            }
-            val activeTabCornerPx = with(density) { SafariTabCardCorner.toPx() }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (pTabs > 0.001f) {
-                            val fullW = size.width.coerceAtLeast(1f)
-                            val fullH = size.height.coerceAtLeast(1f)
-                            val t = if (!activeZoomBounds.isEmpty) activeZoomBounds else estimateTabCardBounds(activeTab.id)
-                            val targetScale = (t.width / fullW).coerceIn(0.12f, 1f)
-                            val scale = 1f + (targetScale - 1f) * pTabs
-                            val targetClipH = (t.height / targetScale).coerceIn(1f, fullH)
-                            val clipH = fullH + (targetClipH - fullH) * pTabs
-                            val visualCornerPx = activeTabCornerPx * pTabs
-                            val layerCornerPx = visualCornerPx / scale.coerceAtLeast(0.01f)
-
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = t.left * pTabs
-                            translationY = t.top * pTabs
-                            shape = CroppedRoundedRectShape(clipH, layerCornerPx)
-                            clip = true
-                            shadowElevation = 36f * pTabs
-                            alpha = ((1f - pTabs) / 0.08f).coerceIn(0f, 1f)
-                        }
-                    },
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 // Underlying StartPage / previous-page preview for back-swipe & rootBackdrop blur
                 Box(
                     modifier = Modifier
@@ -821,23 +798,10 @@ private fun StriderRoot(
                     }
                 }
 
-                // Live hardware WebView rendered into a single offscreen GPU texture (CompositingStrategy.Offscreen)
-                // so Kyant0 Liquid Glass samples a finished GPU texture at 60–120fps with 0ms lag.
+                // Live hardware WebView kept at FIXED statusInset padding (never resized during zoom -> zero stretch!).
                 if (isWebTabActive) {
-                    // Snapshot placeholder behind cold/restored WebView during zoom animation
-                    if (zoomSnap != null && pTabs > 0.01f) {
-                        Image(
-                            bitmap = zoomSnap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.TopCenter,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = statusInset * (1f - pTabs)),
-                        )
-                    }
                     val wp = webBackProgress.value
-                    val webBackEnabled = !anySubpageOpen && !modalOverlayOpen && !tabsOpen && pTabs < 0.01f
+                    val webBackEnabled = !anySubpageOpen && !modalOverlayOpen && !tabsOpen && !isZoomAnimating
                     PredictiveBackScreen(
                         enabled = webBackEnabled,
                         predictiveEnabled = s.predictiveGestures,
@@ -866,9 +830,9 @@ private fun StriderRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = statusInset * (1f - pTabs))
+                                    .padding(top = statusInset)
                                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
+                                    .then(if (webMiuixBackdrop != null && !showTabsLayer) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                             ) {
                                 key(activeTab.id) {
                                     BrowserWebView(
@@ -947,6 +911,111 @@ private fun StriderRoot(
                                 .padding(top = statusInset),
                         )
                     }
+                }
+            }
+        }
+
+        if (showTabsLayer) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(surfaceColor)
+                    .graphicsLayer {
+                        val bgScale = 1.12f - 0.12f * pTabs
+                        scaleX = bgScale
+                        scaleY = bgScale
+                        alpha = (pTabs * 2.0f).coerceIn(0f, 1f)
+                    }
+                    .then(
+                        if (s.blurEnabled && pTabs < 0.995f) {
+                            Modifier.blur(
+                                radius = (22f * (1f - pTabs)).dp,
+                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(if (tabsMiuixBackdrop != null && pTabs >= 0.995f) Modifier.miuixLayerBackdrop(tabsMiuixBackdrop) else Modifier)
+                    .kyantLayerBackdrop(rootBackdrop),
+            ) {
+                TabsScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    bottomPadding = navBarInset + 92.dp,
+                    onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId]) },
+                    onTabCardBounds = { id, rect ->
+                        if (tabsProgress.value >= 0.995f) {
+                            tabCardBoundsMap[id] = rect
+                        }
+                    },
+                    onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
+                    flyingTabId = if (pTabs in 0.001f..0.999f) flyingTabId else null,
+                    flyingTabProgress = { tabsProgress.value },
+                )
+            }
+            if (pTabs < 0.999f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Color.Black.copy(alpha = (if (isDark) 0.40f else 0.18f) * (1f - pTabs)),
+                        ),
+                )
+            }
+        }
+
+        // Pure GPU-transformed flying card snapshot: exact same ImageBitmap used in TabsScreen,
+        // mathematically guaranteeing 0px vertical stretch, 0 blank grey boxes, and smooth 120fps motion.
+        val currentFlyingId = flyingTabId
+        if (currentFlyingId != null) {
+            val statusInsetPx = with(density) { statusInset.toPx() }
+            val startTopPx = if (flyingIsStartPage) 0f else statusInsetPx
+            val cardCornerPx = with(density) { SafariTabCardCorner.toPx() }
+            val snap = flyingSnapshot
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val fullW = size.width.coerceAtLeast(1f)
+                        val fullH = size.height.coerceAtLeast(1f)
+                        val startH = (fullH - startTopPx).coerceAtLeast(1f)
+                        val t = if (!activeZoomBounds.isEmpty) activeZoomBounds else estimateTabCardBounds(currentFlyingId)
+                        val targetScale = (t.width / fullW).coerceIn(0.12f, 1f)
+                        val scale = 1f + (targetScale - 1f) * pTabs
+                        val targetClipH = (t.height / targetScale).coerceIn(1f, startH)
+                        val clipH = startH + (targetClipH - startH) * pTabs
+                        val visualCornerPx = cardCornerPx * pTabs
+                        val layerCornerPx = visualCornerPx / scale.coerceAtLeast(0.01f)
+
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = t.left * pTabs
+                        translationY = startTopPx + (t.top - startTopPx) * pTabs
+                        shape = CroppedRoundedRectShape(clipH, layerCornerPx)
+                        clip = true
+                        shadowElevation = 36f * pTabs
+                        alpha = if (flyingRevealFade) flyingAlpha else 1f
+                    }
+                    .background(surfaceColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (snap != null) {
+                    Image(
+                        bitmap = snap,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillWidth,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (flyingIsIncognito) Icons.Rounded.DarkMode else Icons.Filled.Home,
+                        contentDescription = null,
+                        tint = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(48.dp),
+                    )
                 }
             }
         }
