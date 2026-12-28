@@ -129,7 +129,12 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
         if (tab.isStartPage) return
         val wv = webViews[tabId] ?: return
-        val keyUrl = (urlOverride ?: wv.url)?.takeIf { it.isNotBlank() && it != "about:blank" } ?: return
+        val liveUrl = wv.url?.takeIf { it.isNotBlank() && it != "about:blank" } ?: return
+        // Never save current WebView pixels under a stale URL from a previous navigation.
+        if (urlOverride != null && liveUrl.substringBefore('#') != urlOverride.substringBefore('#')) {
+            return
+        }
+        val keyUrl = liveUrl
         val w = wv.width
         val h = wv.height
         if (w <= 0 || h <= 0) return
@@ -145,14 +150,17 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
             val map = historySnapshots.getOrPut(tabId) {
-                object : LinkedHashMap<String, ImageBitmap>(6, 0.75f, true) {
+                object : LinkedHashMap<String, ImageBitmap>(10, 0.75f, true) {
                     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
-                        return size > 6
+                        return size > 10
                     }
                 }
             }
             map[keyUrl] = bmp.asImageBitmap()
-            map[keyUrl.substringBefore('#')] = bmp.asImageBitmap()
+            val baseKey = keyUrl.substringBefore('#')
+            if (baseKey != keyUrl) {
+                map[baseKey] = bmp.asImageBitmap()
+            }
             previewVersion++
         }
     }
@@ -537,6 +545,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         val tab = uiState.activeTab
         val wv = webViews[tab.id]
         if (wv != null && wv.canGoBack()) {
+            capturePageSnapshot(tab.id)
             wv.goBack()
             return true
         }

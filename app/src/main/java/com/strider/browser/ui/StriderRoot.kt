@@ -1992,7 +1992,7 @@ private fun BrowserWebView(
                             view?.let { viewModel.injectScriptsAndStyles(it, u) }
                             view?.postDelayed({
                                 viewModel.captureTabPreview(tab.id)
-                                viewModel.capturePageSnapshot(tab.id, u)
+                                viewModel.capturePageSnapshot(tab.id)
                             }, 350L)
                         }
 
@@ -2009,7 +2009,7 @@ private fun BrowserWebView(
                                 )
                             }
                             if (!isReload && !url.isNullOrBlank()) {
-                                view?.postDelayed({ viewModel.capturePageSnapshot(tab.id, url) }, 300L)
+                                view?.postDelayed({ viewModel.capturePageSnapshot(tab.id) }, 350L)
                             }
                         }
 
