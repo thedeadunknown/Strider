@@ -1199,58 +1199,58 @@ private fun StriderRoot(
         // Close pageSceneBackdrop wrapper before FloatingAddressPill & progressive status bar overlays
         }
 
-        // Smooth progressive blurred status bar scrim over edge-to-edge websites (scales live with Blur Intensity slider)
+        // Real live progressive blur behind status bar icons over edge-to-edge websites.
+        // Uses stacked drawBackdrop bands directly (no outer Offscreen/DstIn wrapper, which breaks
+        // RenderNode backdrop sampling) so it renders the exact same live blur as FloatingAddressPill.
         if (showAddressPillOnBrowse && !tabsOpen) {
-            val statusFadeHeight = statusInset + 28.dp
-            val statusBlurDp = (s.blurIntensity * 2.5f + 16f).coerceIn(20f, 56f)
+            val statusBlurDp = (s.blurIntensity * 2.5f + 14f).coerceIn(18f, 52f)
             val useLiveStatusBlur = s.blurEnabled && !isZoomAnimating
-            val blurMod = if (useLiveStatusBlur) {
-                Modifier.drawBackdrop(
-                    backdrop = pageSceneBackdrop,
-                    shape = { RectangleShape },
-                    effects = {
-                        vibrancy()
-                        blur(statusBlurDp.dp.toPx())
-                    },
-                    onDrawSurface = {
-                        drawRect(
+            val baseTint = surfaceColor
+            if (useLiveStatusBlur) {
+                val bands = listOf(
+                    Triple(statusInset + 30.dp, statusBlurDp * 0.25f, if (isDark) 0.14f else 0.16f),
+                    Triple(statusInset + 18.dp, statusBlurDp * 0.58f, if (isDark) 0.24f else 0.26f),
+                    Triple(statusInset + 6.dp, statusBlurDp, if (isDark) 0.36f else 0.38f),
+                )
+                bands.forEach { (bandHeight, bandBlurDp, topAlpha) ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(bandHeight)
+                            .drawBackdrop(
+                                backdrop = pageSceneBackdrop,
+                                shape = { RectangleShape },
+                                effects = {
+                                    vibrancy()
+                                    blur(bandBlurDp.dp.toPx())
+                                },
+                                onDrawSurface = {
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            0f to baseTint.copy(alpha = topAlpha),
+                                            1f to Color.Transparent,
+                                        ),
+                                    )
+                                },
+                            ),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(statusInset + 24.dp)
+                        .background(
                             Brush.verticalGradient(
-                                0f to surfaceColor.copy(alpha = if (isDark) 0.72f else 0.76f),
-                                0.62f to surfaceColor.copy(alpha = if (isDark) 0.36f else 0.40f),
+                                0f to baseTint.copy(alpha = if (isDark) 0.86f else 0.90f),
+                                0.62f to baseTint.copy(alpha = if (isDark) 0.44f else 0.48f),
                                 1f to Color.Transparent,
                             ),
-                        )
-                    },
-                )
-            } else {
-                Modifier.background(
-                    Brush.verticalGradient(
-                        0f to surfaceColor.copy(alpha = if (isDark) 0.86f else 0.90f),
-                        0.62f to surfaceColor.copy(alpha = if (isDark) 0.44f else 0.48f),
-                        1f to Color.Transparent,
-                    ),
+                        ),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(statusFadeHeight)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Black,
-                                0.60f to Color.Black.copy(alpha = 0.92f),
-                                0.84f to Color.Black.copy(alpha = 0.36f),
-                                1f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    }
-                    .then(blurMod),
-            )
         }
 
         // Top-position floating address pill when browsing a site
