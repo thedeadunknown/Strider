@@ -611,7 +611,9 @@ private fun StriderRoot(
     val isWebTabActive = !state.activeTab.isStartPage
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
     val recordMenuBackdrop = state.menuSheetOpen
-    val activeGlassBackdrop = if (showAddressPillOnBrowse) pageSceneBackdrop else navGlassBackdrop
+    // NEVER pass navGlassBackdrop to FloatingAddressPill: it lives inside navGlassBackdrop,
+    // which causes infinite recursive RenderNode drawing during exit animations.
+    val activeGlassBackdrop = if (showAddressPillOnBrowse && !isZoomAnimating) pageSceneBackdrop else null
     val activeMiuixBackdrop = when {
         tabsOpen -> tabsMiuixBackdrop
         showAddressPillOnBrowse -> webMiuixBackdrop
