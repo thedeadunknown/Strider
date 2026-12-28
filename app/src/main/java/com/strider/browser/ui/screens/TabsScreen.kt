@@ -65,8 +65,8 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-internal const val SafariTabCardAspect = 0.50f
-internal val SafariTabCardCorner = 20.dp
+internal const val SafariTabCardAspect = 0.68f
+internal val SafariTabCardCorner = 18.dp
 
 @Composable
 fun TabsScreen(
