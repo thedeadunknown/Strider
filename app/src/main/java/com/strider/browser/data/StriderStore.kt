@@ -217,7 +217,7 @@ class StriderStore(context: Context) {
         liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
         floatingBottomBar = o.optBoolean("floatingBottomBar", false),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),
-        autoHideBars = o.optBoolean("autoHideBars", false),
+        autoHideBars = o.optBoolean("autoHideBars", true),
         searchEngine = o.optString("searchEngine").toEnum(SearchEngine.DUCKDUCKGO),
         customSearchUrl = o.optString("customSearchUrl", "https://duckduckgo.com/?q=%s"),
         customHomepage = o.optString("customHomepage", ""),

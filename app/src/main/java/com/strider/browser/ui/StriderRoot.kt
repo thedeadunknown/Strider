@@ -139,6 +139,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -646,6 +647,17 @@ private fun StriderRoot(
     val navBarBottomPad = (navBarInset - 4.dp).coerceAtLeast(10.dp)
     val bottomChromePad = navBarBottomPad + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 136.dp else 80.dp
     val barsVisible = !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
+    val canCollapseBottomBars = showAddressPillOnBrowse &&
+        s.toolbarPosition == ToolbarPosition.BOTTOM &&
+        !tabsOpen &&
+        !state.addressEditorOpen &&
+        !state.menuSheetOpen
+    val barsCollapsed = canCollapseBottomBars && state.barsHiddenByScroll
+    val collapseProgress by animateFloatAsState(
+        targetValue = if (barsCollapsed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
+        label = "scrollCollapse",
+    )
     val overlayActive = state.menuSheetOpen || state.addressEditorOpen
     val depthProgress by animateFloatAsState(
         targetValue = if (overlayActive) 1f else 0f,
@@ -1217,14 +1229,19 @@ private fun StriderRoot(
             FindInPageBar(state = state, viewModel = viewModel)
         }
 
-        // Bottom-position floating address pill when browsing a site
+        // Bottom-position floating address pill when browsing a site:
+        // smoothly drops down & shrinks left of the Menu circle while scrolling down.
         AnimatedVisibility(
-            visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible && !state.addressEditorOpen,
+            visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && !state.addressEditorOpen,
             enter = slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 18.dp, end = 18.dp, bottom = navBarBottomPad + 74.dp),
+                .padding(
+                    start = lerp(18.dp, 16.dp, collapseProgress.coerceIn(0f, 1f)),
+                    end = lerp(18.dp, 92.dp, collapseProgress.coerceIn(0f, 1f)),
+                    bottom = lerp(navBarBottomPad + 74.dp, navBarBottomPad + 8.dp, collapseProgress.coerceIn(0f, 1f)),
+                ),
         ) {
             FloatingAddressPill(
                 tab = state.activeTab,
@@ -1364,9 +1381,12 @@ private fun StriderRoot(
             }
         }
 
-        // 3-piece floating nav bar: [ Search ]  [ Home | Tabs ]  [ Menu ]
+        // 3-piece floating nav bar: [ Search/Back ]  [ Home | Tabs ]  [ Menu ]
+        // On scroll-down over a website (bottom toolbar), Back + Home/Tabs collapse into Menu while Menu stays pinned.
+        val navRowVisible = (barsVisible || (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM)) &&
+            !state.addressEditorOpen
         AnimatedVisibility(
-            visible = barsVisible && !state.addressEditorOpen,
+            visible = navRowVisible,
             enter = fadeIn(tween(170)),
             exit = fadeOut(tween(100)),
             modifier = Modifier
@@ -1376,94 +1396,132 @@ private fun StriderRoot(
             val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
             val accentColor = colorScheme.primary
             val useLens = s.floatingBottomBar && s.liquidGlassEnabled
+            val cp = collapseProgress.coerceIn(0f, 1f)
+            val showExpandedControls = cp < 0.98f
 
             Row(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left morphing pill: [ Search/Back ] on Home/Web  <->  [ + | Delete ] on Tabs
-                val addTabBtnBoundsRef = remember { arrayOfNulls<Rect>(1) }
-                MorphingLeftActionPill(
-                    tabsOpen = tabsOpen,
-                    showBack = showAddressPillOnBrowse,
-                    backdrop = navGlassBackdrop,
-                    isDark = isDark,
-                    blurEnabled = s.blurEnabled,
-                    blurIntensity = s.blurIntensity,
-                    liquidGlassEnabled = useLens,
-                    tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
-                    onAddButtonBounds = { b -> if (!b.isEmpty) addTabBtnBoundsRef[0] = b },
-                    onPrimaryClick = {
-                        haptics.tap()
-                        if (showAddressPillOnBrowse) {
-                            triggerWebBack()
-                        } else {
-                            viewModel.setAddressEditorOpen(true)
-                        }
-                    },
-                    onNewTab = {
-                        haptics.tap()
-                        openNewTabWithZoom(false, addTabBtnBoundsRef[0])
-                    },
-                    onCloseAllTabs = {
-                        haptics.confirm()
-                        val freshId = viewModel.closeAllTabs()
-                        openTabWithZoom(freshId, addTabBtnBoundsRef[0], viewModel.getStartPagePreview(), true)
-                    },
-                )
+                if (showExpandedControls) {
+                    // Left morphing pill: [ Search/Back ] on Home/Web  <->  [ + | Delete ] on Tabs
+                    val addTabBtnBoundsRef = remember { arrayOfNulls<Rect>(1) }
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            if (cp > 0.001f) {
+                                translationX = size.width * 2.8f * cp
+                                val s = 1f - 0.65f * cp
+                                scaleX = s
+                                scaleY = s
+                                alpha = (1f - cp * 1.55f).coerceIn(0f, 1f)
+                            }
+                        },
+                    ) {
+                        MorphingLeftActionPill(
+                            tabsOpen = tabsOpen,
+                            showBack = showAddressPillOnBrowse,
+                            backdrop = navGlassBackdrop,
+                            isDark = isDark,
+                            blurEnabled = s.blurEnabled,
+                            blurIntensity = s.blurIntensity,
+                            liquidGlassEnabled = useLens,
+                            tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+                            onAddButtonBounds = { b -> if (!b.isEmpty) addTabBtnBoundsRef[0] = b },
+                            onPrimaryClick = {
+                                if (!barsCollapsed) {
+                                    haptics.tap()
+                                    if (showAddressPillOnBrowse) {
+                                        triggerWebBack()
+                                    } else {
+                                        viewModel.setAddressEditorOpen(true)
+                                    }
+                                }
+                            },
+                            onNewTab = {
+                                if (!barsCollapsed) {
+                                    haptics.tap()
+                                    openNewTabWithZoom(false, addTabBtnBoundsRef[0])
+                                }
+                            },
+                            onCloseAllTabs = {
+                                if (!barsCollapsed) {
+                                    haptics.confirm()
+                                    val freshId = viewModel.closeAllTabs()
+                                    openTabWithZoom(freshId, addTabBtnBoundsRef[0], viewModel.getStartPagePreview(), true)
+                                }
+                            },
+                        )
+                    }
 
-                // Middle capsule pill: Home | Tabs ONLY
-                LiquidBottomTabs(
-                    selectedTabIndex = { if (tabsOpen) 1 else 0 },
-                    onTabSelected = { idx ->
-                        if (idx == 1 && !tabsOpen) {
-                            openTabsWithZoom()
-                        } else if (idx == 0 && tabsOpen) {
-                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
-                        }
-                    },
-                    backdrop = navGlassBackdrop,
-                    tabsCount = navTabs.size,
-                    isDark = isDark,
-                    accentColor = accentColor,
-                    blurEnabled = s.blurEnabled,
-                    blurIntensity = s.blurIntensity,
-                    liquidGlassEnabled = useLens,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    navTabs.forEachIndexed { idx, tab ->
-                        val selected = (if (tabsOpen) 1 else 0) == idx
-                        // Always draw base content in inactiveColor: LiquidBottomTabs applies ColorFilter.tint(accentColor)
-                        // exclusively inside the sliding pill layer so both Home and Tabs split cleanly half-white / half-accent.
-                        val tint = inactiveColor
-                        LiquidBottomTab(
-                            onClick = {
-                                haptics.tick()
+                    // Middle capsule pill: Home | Tabs ONLY
+                    LiquidBottomTabs(
+                        selectedTabIndex = { if (tabsOpen) 1 else 0 },
+                        onTabSelected = { idx ->
+                            if (!barsCollapsed) {
                                 if (idx == 1 && !tabsOpen) {
                                     openTabsWithZoom()
                                 } else if (idx == 0 && tabsOpen) {
                                     openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
                                 }
+                            }
+                        },
+                        backdrop = navGlassBackdrop,
+                        tabsCount = navTabs.size,
+                        isDark = isDark,
+                        accentColor = accentColor,
+                        blurEnabled = s.blurEnabled,
+                        blurIntensity = s.blurIntensity,
+                        liquidGlassEnabled = useLens,
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                if (cp > 0.001f) {
+                                    translationX = size.width * 0.65f * cp
+                                    val s = 1f - 0.55f * cp
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = (1f - cp * 1.55f).coerceIn(0f, 1f)
+                                }
                             },
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = tint,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = tab.label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                                color = tint,
-                                maxLines = 1,
-                            )
+                    ) {
+                        navTabs.forEachIndexed { idx, tab ->
+                            val selected = (if (tabsOpen) 1 else 0) == idx
+                            // Always draw base content in inactiveColor: LiquidBottomTabs applies ColorFilter.tint(accentColor)
+                            // exclusively inside the sliding pill layer so both Home and Tabs split cleanly half-white / half-accent.
+                            val tint = inactiveColor
+                            LiquidBottomTab(
+                                onClick = {
+                                    if (!barsCollapsed) {
+                                        haptics.tick()
+                                        if (idx == 1 && !tabsOpen) {
+                                            openTabsWithZoom()
+                                        } else if (idx == 0 && tabsOpen) {
+                                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    color = tint,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
 
                 // Right circle: Menu (morphs to Close × while menu is open)
