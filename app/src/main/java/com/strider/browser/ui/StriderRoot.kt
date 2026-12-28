@@ -461,7 +461,7 @@ private fun StriderRoot(
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 300, easing = safariZoomEasing),
+                        animationSpec = tween(durationMillis = 480, easing = safariZoomEasing),
                     )
                     lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
                         .flatMap { it.key.toString().split("|") }
@@ -486,7 +486,7 @@ private fun StriderRoot(
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 300, easing = safariZoomEasing),
+                        animationSpec = tween(durationMillis = 480, easing = safariZoomEasing),
                     )
                     lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
                         .flatMap { it.key.toString().split("|") }
@@ -640,7 +640,8 @@ private fun StriderRoot(
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
-    val bottomChromePad = navBarInset + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 138.dp else 82.dp
+    val navBarBottomPad = (navBarInset - 10.dp).coerceAtLeast(10.dp)
+    val bottomChromePad = navBarBottomPad + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 136.dp else 80.dp
     val barsVisible = !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
     val overlayActive = state.menuSheetOpen || state.addressEditorOpen
     val depthProgress by animateFloatAsState(
@@ -1026,7 +1027,7 @@ private fun StriderRoot(
                 TabsScreen(
                     state = state,
                     viewModel = viewModel,
-                    bottomPadding = navBarInset + 82.dp,
+                    bottomPadding = navBarBottomPad + 80.dp,
                     onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null) },
                     onTabCardBounds = { id, rect ->
                         if (tabsProgress.value >= 0.995f) {
@@ -1199,8 +1200,7 @@ private fun StriderRoot(
             exit = fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 134.dp else 78.dp),
+                .padding(bottom = navBarBottomPad + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 132.dp else 76.dp),
         ) {
             FindInPageBar(state = state, viewModel = viewModel)
         }
@@ -1212,8 +1212,7 @@ private fun StriderRoot(
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, bottom = 76.dp),
+                .padding(start = 18.dp, end = 18.dp, bottom = navBarBottomPad + 74.dp),
         ) {
             FloatingAddressPill(
                 tab = state.activeTab,
@@ -1333,8 +1332,7 @@ private fun StriderRoot(
             exit = fadeOut(tween(100)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = navBarBottomPad),
         ) {
             val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
             val accentColor = colorScheme.primary
@@ -1494,11 +1492,10 @@ private fun StriderRoot(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
                     .padding(
                         start = 18.dp,
                         end = 18.dp,
-                        bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 134.dp else 78.dp,
+                        bottom = navBarBottomPad + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 132.dp else 76.dp,
                     )
                     .fillMaxWidth()
                     .height(targetPopupHeight)
