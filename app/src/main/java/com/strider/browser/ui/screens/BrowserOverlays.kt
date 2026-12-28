@@ -201,7 +201,7 @@ fun AddressEditorOverlay(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
     ) {
         Column(
             modifier = Modifier
