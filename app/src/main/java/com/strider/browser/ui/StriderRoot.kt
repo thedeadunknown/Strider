@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -91,7 +92,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,9 +114,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -243,6 +245,8 @@ private fun StriderRoot(
     // Middle pill has 2 real pages (Home=false, Tabs=true); left circle = Search/Back, right circle = Menu.
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val tabsProgress = remember { Animatable(if (tabsOpen) 1f else 0f) }
+    var isZoomAnimating by remember { mutableStateOf(false) }
+    var mountActiveTabContent by remember { mutableStateOf(!tabsOpen) }
     var activeZoomBounds by remember { mutableStateOf(Rect.Zero) }
     var flyingSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
     var flyingTabId by remember { mutableStateOf<String?>(null) }
@@ -251,7 +255,7 @@ private fun StriderRoot(
     var flyingRevealFade by remember { mutableStateOf(false) }
     val flyingAlpha by animateFloatAsState(
         targetValue = if (flyingRevealFade) 0f else 1f,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = 110),
         label = "flyingHandOff",
     )
     val startPageGraphicsLayer = rememberGraphicsLayer()
@@ -401,7 +405,7 @@ private fun StriderRoot(
         state.addressEditorOpen ||
         state.findState.active
 
-    val tabCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
+    val tabCardBoundsMap = remember { HashMap<String, Rect>() }
     val tabsListState = rememberLazyListState()
     val tabsScrollBehavior = MiuixScrollBehavior()
     var lastVisibleTabIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -432,7 +436,7 @@ private fun StriderRoot(
     val safariZoomEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
     val openTabsWithZoom: () -> Unit = {
-        if (!tabsOpen && flyingTabId == null) {
+        if (!tabsOpen && !isZoomAnimating) {
             val activeTab = state.activeTab
             val activeIdx = state.tabs.indexOfFirst { it.id == activeTab.id }.coerceAtLeast(0)
             val activeRowItemIdx = (activeIdx / 2) + 1
@@ -447,7 +451,9 @@ private fun StriderRoot(
                 viewModel.captureTabPreview(activeTab.id)
                 flyingSnapshot = viewModel.getTabPreview(activeTab.id)
                 flyingTabId = activeTab.id
+                isZoomAnimating = true
                 tabsOpen = true
+                mountActiveTabContent = false
                 scope.launch {
                     if (!isKnownVisible) {
                         tabsListState.scrollToItem(activeRowItemIdx)
@@ -455,12 +461,13 @@ private fun StriderRoot(
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 320, easing = safariZoomEasing),
+                        animationSpec = tween(durationMillis = 300, easing = safariZoomEasing),
                     )
                     lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
                         .flatMap { it.key.toString().split("|") }
                         .filter { it.isNotBlank() && it != "tabs_actions" }
                         .toSet()
+                    isZoomAnimating = false
                     flyingTabId = null
                     flyingSnapshot = null
                 }
@@ -470,19 +477,22 @@ private fun StriderRoot(
                     if (bmp != null) viewModel.setTabPreview(activeTab.id, bmp)
                     flyingSnapshot = bmp ?: viewModel.getTabPreview(activeTab.id)
                     flyingTabId = activeTab.id
+                    isZoomAnimating = true
                     tabsOpen = true
+                    mountActiveTabContent = false
                     if (!isKnownVisible) {
                         tabsListState.scrollToItem(activeRowItemIdx)
                     }
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 320, easing = safariZoomEasing),
+                        animationSpec = tween(durationMillis = 300, easing = safariZoomEasing),
                     )
                     lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
                         .flatMap { it.key.toString().split("|") }
                         .filter { it.isNotBlank() && it != "tabs_actions" }
                         .toSet()
+                    isZoomAnimating = false
                     flyingTabId = null
                     flyingSnapshot = null
                 }
@@ -510,19 +520,24 @@ private fun StriderRoot(
         flyingTabId = tabId
         viewModel.selectTab(tabId)
         if (tabsOpen || tabsProgress.value > 0.001f) {
+            isZoomAnimating = true
+            mountActiveTabContent = false
             tabsOpen = false
             scope.launch {
                 tabsProgress.snapTo(1f)
                 tabsProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 340, easing = safariZoomEasing),
+                    animationSpec = tween(durationMillis = 310, easing = safariZoomEasing),
                 )
-                // Wait for Chromium / StartPage to finish its first painted frame before cross-fading off.
+                // Mount live tab content AFTER the flying animation finishes so WebView attach never drops frames!
+                mountActiveTabContent = true
                 if (targetTab?.isStartPage == true) {
                     withFrameNanos { }
+                    isZoomAnimating = false
                     flyingTabId = null
                     flyingSnapshot = null
                 } else {
+                    withFrameNanos { }
                     val wv = viewModel.getWebView(tabId)
                     var settled = false
                     if (wv != null && wv.width > 0) {
@@ -538,18 +553,21 @@ private fun StriderRoot(
                             },
                         )
                     }
-                    kotlinx.coroutines.delay(140L)
+                    kotlinx.coroutines.delay(130L)
                     if (!settled) {
                         settled = true
                         flyingRevealFade = true
                     }
-                    kotlinx.coroutines.delay(130L)
+                    kotlinx.coroutines.delay(120L)
+                    isZoomAnimating = false
                     flyingTabId = null
                     flyingSnapshot = null
                     flyingRevealFade = false
                 }
             }
         } else {
+            mountActiveTabContent = true
+            isZoomAnimating = false
             flyingTabId = null
             flyingSnapshot = null
         }
@@ -578,18 +596,13 @@ private fun StriderRoot(
     val pageBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val tabsMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val webMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
-    val rootBackdrop = rememberKyantLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    // Live composited scene (blurred TabsScreen + scaling active tab + prev-page/StartPage + sliding WebView)
-    // so the floating address pill and nav bar always blur moving layers in real time.
+    // Live composited page scene (only active when FloatingAddressPill is visible over a website)
+    // so the pill always blurs moving page edges and the previous webpage without wasting copies elsewhere.
     val pageSceneBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
     }
-    // Captures the live scaled + dimmed scene (including rounded corners & outer gutter)
-    // so the floating nav bar always renders real-time blur during Menu open/close, back swipes, and tab zoom.
+    // Captures the live scaled + dimmed scene for the floating nav bar.
     val navGlassBackdrop = rememberKyantLayerBackdrop {
         drawRect(outerBackdropBg)
         drawContent()
@@ -597,7 +610,8 @@ private fun StriderRoot(
 
     val isWebTabActive = !state.activeTab.isStartPage
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
-    val activeGlassBackdrop = if (showAddressPillOnBrowse) pageSceneBackdrop else rootBackdrop
+    val recordMenuBackdrop = state.menuSheetOpen
+    val activeGlassBackdrop = if (showAddressPillOnBrowse) pageSceneBackdrop else navGlassBackdrop
     val activeMiuixBackdrop = when {
         tabsOpen -> tabsMiuixBackdrop
         showAddressPillOnBrowse -> webMiuixBackdrop
@@ -672,19 +686,25 @@ private fun StriderRoot(
             .fillMaxSize()
             .background(outerBackdropBg),
     ) {
-    val rootCover = maxOf(
-        libraryAnim.value * (1f - libraryDrag),
-        downloadsAnim.value * (1f - downloadsDrag),
-        settingsAnim.value * (1f - settingsDrag),
-        themeAnim.value * (1f - themeDrag),
-        scriptsAnim.value * (1f - scriptsDrag),
-    )
+    val currentRootCover: () -> Float = {
+        maxOf(
+            libraryAnim.value * (1f - libraryDrag),
+            downloadsAnim.value * (1f - downloadsDrag),
+            settingsAnim.value * (1f - settingsDrag),
+            themeAnim.value * (1f - themeDrag),
+            scriptsAnim.value * (1f - scriptsDrag),
+        )
+    }
+    val anySubpageAnimating = libraryOpen || downloadsOpen || settingsOpen || themeOpen || scriptsOpen ||
+        libraryAnim.value > 0.001f || downloadsAnim.value > 0.001f ||
+        settingsAnim.value > 0.001f || themeAnim.value > 0.001f || scriptsAnim.value > 0.001f
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                if (rootCover > 0.001f) {
-                    translationX = -size.width * BackParallaxRatio * rootCover
+                val cover = currentRootCover()
+                if (cover > 0.001f) {
+                    translationX = -size.width * BackParallaxRatio * cover
                 }
             },
     ) {
@@ -710,31 +730,33 @@ private fun StriderRoot(
                 }
                 .background(surfaceColor),
         ) {
-        // Live composited page scene wrapping BOTH the underlying StartPage / previous webpage
-        // snapshot AND the sliding WebView so FloatingAddressPill and nav bar blur update live.
+        // Live composited page scene (only recorded when FloatingAddressPill is visible on a website)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .kyantLayerBackdrop(pageSceneBackdrop),
+                .then(
+                    if (showAddressPillOnBrowse && !isZoomAnimating) {
+                        Modifier.kyantLayerBackdrop(pageSceneBackdrop)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-        // 1. Live Safari-style tab switcher stack:
-        //    - Layer 1: Active tab underneath (fixed layout, zero relayout/stretch during zoom).
-        //    - Layer 2: TabsScreen blurred & scaled while a tab minimizes or maximizes.
-        //    - Layer 3: Single crisp GPU-cached snapshot card flying smoothly between full-screen and its card slot.
-        val pTabs = tabsProgress.value.coerceIn(0f, 1f)
-        val isZoomAnimating = flyingTabId != null
-        val showTabsLayer = tabsOpen || pTabs > 0.001f
-        val showActiveTabLayer = !tabsOpen
+        // 1. High-performance Safari-style tab switcher stack:
+        //    ZERO per-frame recompositions — tabsProgress.value is ONLY read inside graphicsLayer / drawWithContent.
+        val showTabsLayer = tabsOpen || isZoomAnimating
+        val showActiveTabLayer = !tabsOpen && mountActiveTabContent
+        val maxTabsBlurPx = with(density) { 16.dp.toPx() }
+        val blurEffectCache = remember { arrayOfNulls<Pair<Int, RenderEffect>>(1) }
 
         if (showActiveTabLayer) {
             val activeTab = state.activeTab
             Box(modifier = Modifier.fillMaxSize()) {
-                // Underlying StartPage / previous-page preview for back-swipe & rootBackdrop blur
+                // Underlying StartPage / previous-page preview for back-swipe & Menu blur (only when Menu is open)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (pageBackdrop != null && !showTabsLayer) Modifier.miuixLayerBackdrop(pageBackdrop) else Modifier)
-                        .then(if (!showTabsLayer) Modifier.kyantLayerBackdrop(rootBackdrop) else Modifier),
+                        .then(if (pageBackdrop != null && recordMenuBackdrop && !showTabsLayer) Modifier.miuixLayerBackdrop(pageBackdrop) else Modifier),
                 ) {
                     if (activeTab.isStartPage) {
                         Box(
@@ -863,7 +885,7 @@ private fun StriderRoot(
                                     .fillMaxSize()
                                     .padding(top = statusInset)
                                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .then(if (webMiuixBackdrop != null && !showTabsLayer) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
+                                    .then(if (webMiuixBackdrop != null && recordMenuBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                             ) {
                                 key(activeTab.id) {
                                     BrowserWebView(
@@ -952,23 +974,33 @@ private fun StriderRoot(
                     .fillMaxSize()
                     .background(surfaceColor)
                     .graphicsLayer {
-                        val bgScale = 1.12f - 0.12f * pTabs
+                        val p = tabsProgress.value.coerceIn(0f, 1f)
+                        val bgScale = 1.10f - 0.10f * p
                         scaleX = bgScale
                         scaleY = bgScale
-                        alpha = (pTabs * 2.0f).coerceIn(0f, 1f)
-                    }
-                    .then(
-                        if (s.blurEnabled && pTabs < 0.995f) {
-                            Modifier.blur(
-                                radius = (22f * (1f - pTabs)).dp,
-                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
-                            )
+                        alpha = (p * 2.0f).coerceIn(0f, 1f)
+                        if (s.blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && p < 0.99f) {
+                            // Quantize blur radius to 2px steps so RenderEffect isn't reallocated every frame.
+                            val step = ((maxTabsBlurPx * (1f - p)) / 2f).roundToInt().coerceAtLeast(0)
+                            if (step > 0) {
+                                val cached = blurEffectCache[0]
+                                renderEffect = if (cached != null && cached.first == step) {
+                                    cached.second
+                                } else {
+                                    val r = (step * 2).toFloat()
+                                    android.graphics.RenderEffect
+                                        .createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP)
+                                        .asComposeRenderEffect()
+                                        .also { blurEffectCache[0] = step to it }
+                                }
+                            } else {
+                                renderEffect = null
+                            }
                         } else {
-                            Modifier
-                        },
-                    )
-                    .then(if (tabsMiuixBackdrop != null && pTabs >= 0.995f) Modifier.miuixLayerBackdrop(tabsMiuixBackdrop) else Modifier)
-                    .kyantLayerBackdrop(rootBackdrop),
+                            renderEffect = null
+                        }
+                    }
+                    .then(if (tabsMiuixBackdrop != null && recordMenuBackdrop) Modifier.miuixLayerBackdrop(tabsMiuixBackdrop) else Modifier),
             ) {
                 TabsScreen(
                     state = state,
@@ -981,25 +1013,27 @@ private fun StriderRoot(
                         }
                     },
                     onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
-                    flyingTabId = if (pTabs in 0.001f..0.999f) flyingTabId else null,
+                    flyingTabId = if (isZoomAnimating) flyingTabId else null,
                     flyingTabProgress = { tabsProgress.value },
                     listState = tabsListState,
                     scrollBehavior = tabsScrollBehavior,
                 )
             }
-            if (pTabs < 0.999f) {
+            if (isZoomAnimating) {
+                val scrimColor = Color.Black
+                val maxScrimAlpha = if (isDark) 0.40f else 0.18f
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Color.Black.copy(alpha = (if (isDark) 0.40f else 0.18f) * (1f - pTabs)),
-                        ),
+                        .graphicsLayer {
+                            alpha = (1f - tabsProgress.value.coerceIn(0f, 1f)) * maxScrimAlpha
+                        }
+                        .background(scrimColor),
                 )
             }
         }
 
-        // Pure GPU-transformed flying card snapshot: exact same ImageBitmap used in TabsScreen,
-        // mathematically guaranteeing 0px vertical stretch, 0 blank grey boxes, and smooth 120fps motion.
+        // Pure GPU-transformed flying card snapshot: ZERO per-frame recompositions, pure layer transform.
         val currentFlyingId = flyingTabId
         if (currentFlyingId != null) {
             val statusInsetPx = with(density) { statusInset.toPx() }
@@ -1012,32 +1046,34 @@ private fun StriderRoot(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val p = tabsProgress.value.coerceIn(0f, 1f)
                         val fullW = size.width.coerceAtLeast(1f)
                         val fullH = size.height.coerceAtLeast(1f)
                         val startH = (fullH - startTopPx).coerceAtLeast(1f)
                         val t = if (!activeZoomBounds.isEmpty) activeZoomBounds else estimateTabCardBounds(currentFlyingId)
                         val targetScale = (t.width / fullW).coerceIn(0.12f, 1f)
-                        val scale = 1f + (targetScale - 1f) * pTabs
+                        val scale = 1f + (targetScale - 1f) * p
                         val targetClipH = (t.height / targetScale).coerceIn(1f, startH)
-                        val clipH = startH + (targetClipH - startH) * pTabs
-                        val visualCornerPx = cardCornerPx * pTabs
+                        val clipH = startH + (targetClipH - startH) * p
+                        val visualCornerPx = cardCornerPx * p
                         val layerCornerPx = visualCornerPx / scale.coerceAtLeast(0.01f)
 
                         transformOrigin = TransformOrigin(0f, 0f)
                         scaleX = scale
                         scaleY = scale
-                        translationX = t.left * pTabs
-                        translationY = startTopPx + (t.top - startTopPx) * pTabs
+                        translationX = t.left * p
+                        translationY = startTopPx + (t.top - startTopPx) * p
                         shape = CroppedRoundedRectShape(clipH, layerCornerPx)
                         clip = true
-                        shadowElevation = 36f * pTabs
+                        shadowElevation = 20f * p
                         alpha = if (flyingRevealFade) flyingAlpha else 1f
                     }
                     .background(surfaceColor)
                     .drawWithContent {
                         drawContent()
                         // Smoothly animate the active selection ring appearing on minimize and dissolving on maximize.
-                        val ringT = ((pTabs - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                        val p = tabsProgress.value.coerceIn(0f, 1f)
+                        val ringT = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
                         val smoothRing = ringT * ringT * (3f - 2f * ringT)
                         if (smoothRing > 0.01f) {
                             val fullW = size.width.coerceAtLeast(1f)
@@ -1045,27 +1081,12 @@ private fun StriderRoot(
                             val startH = (fullH - startTopPx).coerceAtLeast(1f)
                             val t = if (!activeZoomBounds.isEmpty) activeZoomBounds else estimateTabCardBounds(currentFlyingId)
                             val targetScale = (t.width / fullW).coerceIn(0.12f, 1f)
-                            val scale = (1f + (targetScale - 1f) * pTabs).coerceAtLeast(0.01f)
+                            val scale = (1f + (targetScale - 1f) * p).coerceAtLeast(0.01f)
                             val targetClipH = (t.height / targetScale).coerceIn(1f, startH)
-                            val clipH = (startH + (targetClipH - startH) * pTabs).coerceAtMost(fullH)
-                            val layerCornerPx = (cardCornerPx * pTabs) / scale
+                            val clipH = (startH + (targetClipH - startH) * p).coerceAtMost(fullH)
+                            val layerCornerPx = (cardCornerPx * p) / scale
                             val strokePx = (ringStrokeBasePx * (0.4f + 0.6f * smoothRing)) / scale
                             val halfStroke = strokePx / 2f
-                            // Subtle outer halo glow while the ring materializes/dissolves
-                            val haloAlpha = (smoothRing * 0.28f * (1f - 0.45f * ringT)).coerceIn(0f, 1f)
-                            if (haloAlpha > 0.01f) {
-                                val haloPx = (5.dp.toPx() * smoothRing) / scale
-                                drawRoundRect(
-                                    color = activeRingColor.copy(alpha = haloAlpha),
-                                    topLeft = Offset(haloPx / 2f, haloPx / 2f),
-                                    size = Size((fullW - haloPx).coerceAtLeast(1f), (clipH - haloPx).coerceAtLeast(1f)),
-                                    cornerRadius = CornerRadius(
-                                        (layerCornerPx - haloPx / 2f).coerceAtLeast(0f),
-                                        (layerCornerPx - haloPx / 2f).coerceAtLeast(0f),
-                                    ),
-                                    style = Stroke(width = haloPx),
-                                )
-                            }
                             drawRoundRect(
                                 color = activeRingColor.copy(alpha = activeRingColor.alpha * smoothRing),
                                 topLeft = Offset(halfStroke, halfStroke),
@@ -1397,11 +1418,14 @@ private fun StriderRoot(
             }
         }
         // Subtle dim scrim over the browser root while a subpage slides over it
-        if (rootCover > 0.001f) {
+        if (anySubpageAnimating) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f * rootCover)),
+                    .graphicsLayer {
+                        alpha = 0.28f * currentRootCover().coerceIn(0f, 1f)
+                    }
+                    .background(Color.Black),
             )
         }
     }

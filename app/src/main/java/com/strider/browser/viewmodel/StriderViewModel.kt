@@ -54,6 +54,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val downloadJobs = mutableMapOf<String, Job>()
     private val previewDir = File(app.cacheDir, "tab_thumbs").apply { mkdirs() }
     private val tabPreviews = mutableMapOf<String, ImageBitmap>()
+    private val lastPreviewKeys = mutableMapOf<String, String>()
     private val historySnapshots = mutableMapOf<String, LinkedHashMap<String, ImageBitmap>>()
 
     var previewVersion by mutableIntStateOf(0)
@@ -181,17 +182,21 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun captureTabPreview(tabId: String = uiState.activeTabId) {
+    fun captureTabPreview(tabId: String = uiState.activeTabId, force: Boolean = false) {
         val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
         if (tab.isStartPage) return
         val wv = webViews[tabId] ?: return
         val w = wv.width
         val h = wv.height
         if (w <= 0 || h <= 0) return
+        val captureKey = "${wv.url.orEmpty()}:${wv.scrollY}"
+        if (!force && tabPreviews.containsKey(tabId) && lastPreviewKeys[tabId] == captureKey) {
+            return
+        }
         runCatching {
-            val targetW = 480
+            val targetW = 360
             val scale = targetW.toFloat() / w.toFloat()
-            val targetH = (h.toFloat() * scale).toInt().coerceIn(320, 1280)
+            val targetH = (h.toFloat() * scale).toInt().coerceIn(280, 960)
             val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
             val canvas = Canvas(bmp)
             val bg = if (uiState.settings.themeMode == ThemeMode.LIGHT) android.graphics.Color.WHITE else android.graphics.Color.BLACK
@@ -200,12 +205,13 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
             tabPreviews[tabId] = bmp.asImageBitmap()
+            lastPreviewKeys[tabId] = captureKey
             previewVersion++
             if (!tab.isIncognito) {
                 viewModelScope.launch(Dispatchers.IO) {
                     runCatching {
                         FileOutputStream(File(previewDir, "$tabId.jpg")).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 76, out)
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 74, out)
                         }
                     }
                 }
@@ -221,6 +227,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearAllPreviewFiles() {
         tabPreviews.clear()
+        lastPreviewKeys.clear()
         historySnapshots.clear()
         previewVersion++
         viewModelScope.launch(Dispatchers.IO) {
@@ -446,6 +453,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTab(tabId: String) {
         val target = uiState.tabs.firstOrNull { it.id == tabId } ?: return
         tabPreviews.remove(tabId)
+        lastPreviewKeys.remove(tabId)
         historySnapshots.remove(tabId)
         deletePreviewFile(tabId)
         previewVersion++

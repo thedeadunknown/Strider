@@ -33,8 +33,6 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,8 +88,8 @@ fun TabsScreen(
     val haptics = rememberAppHaptics()
     val isDark = LocalIsDarkTheme.current
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
-    var rootLeft by remember { mutableFloatStateOf(0f) }
-    var rootTop by remember { mutableFloatStateOf(0f) }
+    // Non-state origin & per-card bounds refs so scrolling never triggers extra recompositions.
+    val rootOrigin = remember { FloatArray(2) }
     // Observe preview updates so thumbnails appear immediately once captured.
     @Suppress("UNUSED_VARIABLE")
     val previewTick = viewModel.previewVersion
@@ -100,8 +98,8 @@ fun TabsScreen(
         modifier = Modifier.onGloballyPositioned { coords ->
             val b = coords.boundsInRoot()
             if (!b.isEmpty) {
-                rootLeft = b.left
-                rootTop = b.top
+                rootOrigin[0] = b.left
+                rootOrigin[1] = b.top
             }
         },
         topBar = {
@@ -181,7 +179,7 @@ fun TabsScreen(
                                 val active = tab.id == state.activeTabId
                                 val isFlying = tab.id == flyingTabId
                                 val preview = viewModel.getTabPreview(tab.id)
-                                var cardBounds by remember(tab.id) { mutableStateOf<Rect?>(null) }
+                                val cardBoundsRef = remember(tab.id) { arrayOfNulls<Rect>(1) }
                                 val targetBorderColor = when {
                                     active -> colorScheme.primary.copy(alpha = 0.90f)
                                     isDark -> Color.White.copy(alpha = 0.09f)
@@ -213,7 +211,7 @@ fun TabsScreen(
                                         .clickable {
                                             haptics.tick()
                                             if (onSelectTab != null) {
-                                                onSelectTab(tab.id, cardBounds)
+                                                onSelectTab(tab.id, cardBoundsRef[0])
                                             } else {
                                                 viewModel.selectTab(tab.id)
                                                 onJumpToBrowse()
@@ -231,12 +229,12 @@ fun TabsScreen(
                                                 val b = coords.boundsInRoot()
                                                 if (!b.isEmpty) {
                                                     val normalized = Rect(
-                                                        left = b.left - rootLeft,
-                                                        top = b.top - rootTop,
-                                                        right = b.right - rootLeft,
-                                                        bottom = b.bottom - rootTop,
+                                                        left = b.left - rootOrigin[0],
+                                                        top = b.top - rootOrigin[1],
+                                                        right = b.right - rootOrigin[0],
+                                                        bottom = b.bottom - rootOrigin[1],
                                                     )
-                                                    cardBounds = normalized
+                                                    cardBoundsRef[0] = normalized
                                                     onTabCardBounds(tab.id, normalized)
                                                 }
                                             },
