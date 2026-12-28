@@ -180,6 +180,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -401,6 +402,7 @@ private fun StriderRoot(
 
     val tabCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val tabsListState = rememberLazyListState()
+    val tabsScrollBehavior = MiuixScrollBehavior()
     var lastVisibleTabIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -981,6 +983,7 @@ private fun StriderRoot(
                     flyingTabId = if (pTabs in 0.001f..0.999f) flyingTabId else null,
                     flyingTabProgress = { tabsProgress.value },
                     listState = tabsListState,
+                    scrollBehavior = tabsScrollBehavior,
                 )
             }
             if (pTabs < 0.999f) {

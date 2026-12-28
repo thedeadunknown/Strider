@@ -1,5 +1,8 @@
 package com.strider.browser.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,6 +62,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -81,10 +85,10 @@ fun TabsScreen(
     flyingTabId: String? = null,
     flyingTabProgress: () -> Float = { 1f },
     listState: LazyListState = rememberLazyListState(),
+    scrollBehavior: ScrollBehavior = MiuixScrollBehavior(),
 ) {
     val haptics = rememberAppHaptics()
     val isDark = LocalIsDarkTheme.current
-    val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
     var rootLeft by remember { mutableFloatStateOf(0f) }
     var rootTop by remember { mutableFloatStateOf(0f) }
@@ -178,11 +182,21 @@ fun TabsScreen(
                                 val isFlying = tab.id == flyingTabId
                                 val preview = viewModel.getTabPreview(tab.id)
                                 var cardBounds by remember(tab.id) { mutableStateOf<Rect?>(null) }
-                                val borderColor = when {
-                                    active -> colorScheme.primary.copy(alpha = 0.85f)
+                                val targetBorderColor = when {
+                                    active -> colorScheme.primary.copy(alpha = 0.90f)
                                     isDark -> Color.White.copy(alpha = 0.09f)
                                     else -> Color.Black.copy(alpha = 0.08f)
                                 }
+                                val animatedBorderColor by animateColorAsState(
+                                    targetValue = targetBorderColor,
+                                    animationSpec = tween(durationMillis = 280),
+                                    label = "tabBorderColor",
+                                )
+                                val animatedBorderWidth by animateDpAsState(
+                                    targetValue = if (active) 2.dp else 0.75.dp,
+                                    animationSpec = tween(durationMillis = 280),
+                                    label = "tabBorderWidth",
+                                )
                                 val labelIcon = when {
                                     tab.isIncognito -> Icons.Rounded.DarkMode
                                     tab.isStartPage -> Icons.Rounded.GridView
@@ -225,100 +239,119 @@ fun TabsScreen(
                                                     cardBounds = normalized
                                                     onTabCardBounds(tab.id, normalized)
                                                 }
-                                            }
-                                            .graphicsLayer {
-                                                // Hide the resting card while its live tab is flying over it (no ghost double).
-                                                alpha = if (isFlying) {
-                                                    val p = flyingTabProgress().coerceIn(0f, 1f)
-                                                    if (p < 0.86f) 0f else ((p - 0.86f) / 0.14f).coerceIn(0f, 1f)
-                                                } else {
-                                                    1f
-                                                }
-                                            }
-                                            .clip(RoundedCornerShape(SafariTabCardCorner))
-                                            .background(colorScheme.surface)
-                                            .border(
-                                                width = if (active) 1.5.dp else 0.75.dp,
-                                                color = borderColor,
-                                                shape = RoundedCornerShape(SafariTabCardCorner),
-                                            ),
-                                        contentAlignment = Alignment.Center,
+                                            },
                                     ) {
-                                        if (preview != null) {
-                                            Image(
-                                                bitmap = preview,
-                                                contentDescription = labelText,
-                                                contentScale = ContentScale.FillWidth,
-                                                alignment = Alignment.TopCenter,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = labelIcon,
-                                                contentDescription = null,
-                                                tint = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
-                                                modifier = Modifier.size(42.dp),
-                                            )
-                                        }
-
-                                        // Translucent circular close button overlaid in top-right corner
                                         Box(
                                             modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(8.dp)
+                                                .fillMaxSize()
                                                 .graphicsLayer {
+                                                    // Hide the resting card while its live tab is flying over it (no ghost double).
                                                     alpha = if (isFlying) {
                                                         val p = flyingTabProgress().coerceIn(0f, 1f)
-                                                        ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                                        if (p < 0.86f) 0f else ((p - 0.86f) / 0.14f).coerceIn(0f, 1f)
                                                     } else {
                                                         1f
                                                     }
                                                 }
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isDark) Color.Black.copy(alpha = 0.55f)
-                                                    else Color.White.copy(alpha = 0.78f),
-                                                )
-                                                .clickable {
-                                                    haptics.tap()
-                                                    viewModel.closeTab(tab.id)
-                                                },
+                                                .clip(RoundedCornerShape(SafariTabCardCorner))
+                                                .background(colorScheme.surface),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Close tab",
-                                                tint = if (isDark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.78f),
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-
-                                        if (tab.blockedCount > 0) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(8.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(Color.Black.copy(alpha = 0.65f))
-                                                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Shield,
-                                                    contentDescription = null,
-                                                    tint = colorScheme.primary,
-                                                    modifier = Modifier.size(11.dp),
+                                            if (preview != null) {
+                                                Image(
+                                                    bitmap = preview,
+                                                    contentDescription = labelText,
+                                                    contentScale = ContentScale.FillWidth,
+                                                    alignment = Alignment.TopCenter,
+                                                    modifier = Modifier.fillMaxSize(),
                                                 )
-                                                Spacer(Modifier.width(3.dp))
-                                                Text(
-                                                    text = "${tab.blockedCount}",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color.White,
+                                            } else {
+                                                Icon(
+                                                    imageVector = labelIcon,
+                                                    contentDescription = null,
+                                                    tint = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
+                                                    modifier = Modifier.size(42.dp),
                                                 )
                                             }
+
+                                            // Translucent circular close button overlaid in top-right corner
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(8.dp)
+                                                    .graphicsLayer {
+                                                        alpha = if (isFlying) {
+                                                            val p = flyingTabProgress().coerceIn(0f, 1f)
+                                                            ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                                        } else {
+                                                            1f
+                                                        }
+                                                    }
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isDark) Color.Black.copy(alpha = 0.55f)
+                                                        else Color.White.copy(alpha = 0.78f),
+                                                    )
+                                                    .clickable {
+                                                        haptics.tap()
+                                                        viewModel.closeTab(tab.id)
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Close tab",
+                                                    tint = if (isDark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.78f),
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+
+                                            if (tab.blockedCount > 0) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(8.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color.Black.copy(alpha = 0.65f))
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Shield,
+                                                        contentDescription = null,
+                                                        tint = colorScheme.primary,
+                                                        modifier = Modifier.size(11.dp),
+                                                    )
+                                                    Spacer(Modifier.width(3.dp))
+                                                    Text(
+                                                        text = "${tab.blockedCount}",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color.White,
+                                                    )
+                                                }
+                                            }
                                         }
+
+                                        // Smoothly animated active/inactive border ring (fades in gently on land)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    alpha = if (isFlying) {
+                                                        val p = flyingTabProgress().coerceIn(0f, 1f)
+                                                        ((p - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                                                    } else {
+                                                        1f
+                                                    }
+                                                }
+                                                .border(
+                                                    width = animatedBorderWidth,
+                                                    color = animatedBorderColor,
+                                                    shape = RoundedCornerShape(SafariTabCardCorner),
+                                                ),
+                                        )
                                     }
 
                                     // Website icon + name displayed cleanly below the card (Safari-style)
