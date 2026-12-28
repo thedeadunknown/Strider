@@ -455,7 +455,6 @@ private fun StriderRoot(
                 viewModel.captureTabPreview(activeTab.id)
                 flyingSnapshot = viewModel.getTabPreview(activeTab.id)
                 flyingTabId = activeTab.id
-                isZoomAnimating = true
                 tabsLayerVisible = true
                 tabsOpen = true
                 scope.launch {
@@ -468,7 +467,12 @@ private fun StriderRoot(
                                 tabsScrollBehavior.state.heightOffset = limit
                             }
                         }
+                        withFrameNanos { }
+                        tabCardBoundsMap[activeTab.id]?.let { measured ->
+                            if (!measured.isEmpty) activeZoomBounds = measured
+                        }
                     }
+                    isZoomAnimating = true
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
@@ -488,7 +492,6 @@ private fun StriderRoot(
                     if (bmp != null) viewModel.setTabPreview(activeTab.id, bmp)
                     flyingSnapshot = bmp ?: viewModel.getTabPreview(activeTab.id)
                     flyingTabId = activeTab.id
-                    isZoomAnimating = true
                     tabsLayerVisible = true
                     tabsOpen = true
                     if (!isKnownVisible) {
@@ -500,7 +503,12 @@ private fun StriderRoot(
                                 tabsScrollBehavior.state.heightOffset = limit
                             }
                         }
+                        withFrameNanos { }
+                        tabCardBoundsMap[activeTab.id]?.let { measured ->
+                            if (!measured.isEmpty) activeZoomBounds = measured
+                        }
                     }
+                    isZoomAnimating = true
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
@@ -1044,7 +1052,7 @@ private fun StriderRoot(
                     .background(surfaceColor)
                     .graphicsLayer {
                         val p = tabsProgress.value.coerceIn(0f, 1f)
-                        val bgScale = 1.10f - 0.10f * p
+                        val bgScale = if (!isZoomAnimating && p < 0.001f) 1f else 1.10f - 0.10f * p
                         scaleX = bgScale
                         scaleY = bgScale
                         alpha = (p * 2.0f).coerceIn(0f, 1f)
@@ -1077,7 +1085,7 @@ private fun StriderRoot(
                     bottomPadding = navBarBottomPad + 80.dp,
                     onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null) },
                     onTabCardBounds = { id, rect ->
-                        if (tabsProgress.value >= 0.995f) {
+                        if (!isZoomAnimating || tabsProgress.value >= 0.995f) {
                             tabCardBoundsMap[id] = rect
                         }
                     },
