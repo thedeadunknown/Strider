@@ -54,6 +54,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val downloadJobs = mutableMapOf<String, Job>()
     private val previewDir = File(app.cacheDir, "tab_thumbs").apply { mkdirs() }
     private val tabPreviews = mutableMapOf<String, ImageBitmap>()
+    private val historySnapshots = mutableMapOf<String, LinkedHashMap<String, ImageBitmap>>()
 
     var previewVersion by mutableIntStateOf(0)
         private set
@@ -111,6 +112,47 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun getTabPreview(tabId: String): ImageBitmap? = tabPreviews[tabId]
 
+    fun getPreviousPageSnapshot(tabId: String): ImageBitmap? {
+        val wv = webViews[tabId] ?: return null
+        val list = runCatching { wv.copyBackForwardList() }.getOrNull() ?: return null
+        if (list.currentIndex <= 0) return null
+        val prevUrl = list.getItemAtIndex(list.currentIndex - 1)?.url ?: return null
+        val map = historySnapshots[tabId] ?: return null
+        return map[prevUrl] ?: map[prevUrl.substringBefore('#')]
+    }
+
+    fun capturePageSnapshot(tabId: String, urlOverride: String? = null) {
+        val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        if (tab.isStartPage) return
+        val wv = webViews[tabId] ?: return
+        val keyUrl = (urlOverride ?: wv.url)?.takeIf { it.isNotBlank() && it != "about:blank" } ?: return
+        val w = wv.width
+        val h = wv.height
+        if (w <= 0 || h <= 0) return
+        runCatching {
+            val scale = (540f / w.toFloat()).coerceIn(0.3f, 0.6f)
+            val targetW = (w * scale).toInt().coerceIn(240, 540)
+            val targetH = (h * scale).toInt().coerceIn(360, 1280)
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            val bg = if (uiState.settings.themeMode == ThemeMode.LIGHT) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            canvas.drawColor(bg)
+            canvas.scale(scale, scale)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            val map = historySnapshots.getOrPut(tabId) {
+                object : LinkedHashMap<String, ImageBitmap>(6, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
+                        return size > 6
+                    }
+                }
+            }
+            map[keyUrl] = bmp.asImageBitmap()
+            map[keyUrl.substringBefore('#')] = bmp.asImageBitmap()
+            previewVersion++
+        }
+    }
+
     fun captureTabPreview(tabId: String = uiState.activeTabId) {
         val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
         if (tab.isStartPage) {
@@ -155,6 +197,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearAllPreviewFiles() {
         tabPreviews.clear()
+        historySnapshots.clear()
         previewVersion++
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { previewDir.listFiles()?.forEach { it.delete() } }
@@ -379,6 +422,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTab(tabId: String) {
         val target = uiState.tabs.firstOrNull { it.id == tabId } ?: return
         tabPreviews.remove(tabId)
+        historySnapshots.remove(tabId)
         deletePreviewFile(tabId)
         previewVersion++
         webViews.remove(tabId)?.let { wv ->

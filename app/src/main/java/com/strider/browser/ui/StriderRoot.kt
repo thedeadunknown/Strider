@@ -43,6 +43,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -370,12 +372,14 @@ private fun StriderRoot(
         drawRect(surfaceColor)
         drawContent()
     }
-    val webBackdrop = rememberKyantLayerBackdrop {
+    // Live composited scene (previous page/StartPage + sliding WebView) so the floating
+    // address pill always blurs moving page edges and the previous webpage in real time.
+    val pageSceneBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
     }
     // Captures the live scaled + dimmed scene (including rounded corners & outer gutter)
-    // so the floating nav bar always renders real-time blur during Menu open/close.
+    // so the floating nav bar always renders real-time blur during Menu open/close and back swipes.
     val navGlassBackdrop = rememberKyantLayerBackdrop {
         drawRect(outerBackdropBg)
         drawContent()
@@ -384,7 +388,7 @@ private fun StriderRoot(
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showAddressPillOnBrowse = pagerState.currentPage == 0 && !state.activeTab.isStartPage
-    val activeGlassBackdrop = if (showAddressPillOnBrowse) webBackdrop else rootBackdrop
+    val activeGlassBackdrop = if (showAddressPillOnBrowse) pageSceneBackdrop else rootBackdrop
     val activeMiuixBackdrop = if (showAddressPillOnBrowse) webMiuixBackdrop else pageBackdrop
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
@@ -493,6 +497,13 @@ private fun StriderRoot(
                 }
                 .background(surfaceColor),
         ) {
+        // Live composited page scene wrapping BOTH the underlying StartPage / previous webpage
+        // snapshot AND the sliding WebView so FloatingAddressPill and nav bar blur update live.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .kyantLayerBackdrop(pageSceneBackdrop),
+        ) {
         // 1. Single backdrop container wrapping HorizontalPager — exact TrueColorOS KSU v3.3.2 pattern.
         Box(
             modifier = Modifier
@@ -518,22 +529,50 @@ private fun StriderRoot(
                         } else if (maxOf(webBackProgress.value, webDrag) > 0.001f) {
                             val wp = maxOf(webBackProgress.value, webDrag).coerceIn(0f, 1f)
                             if (viewModel.activeWebView()?.canGoBack() == true) {
+                                val prevSnap = remember(state.activeTabId, state.activeTab.url, viewModel.previewVersion) {
+                                    viewModel.getPreviousPageSnapshot(state.activeTabId)
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(surfaceColor),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = null,
-                                        tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.35f * wp),
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .graphicsLayer {
-                                                translationX = -size.width * 0.4f * (1f - wp)
-                                            },
-                                    )
+                                    if (prevSnap != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    translationX = -size.width * BackParallaxRatio * (1f - wp)
+                                                },
+                                        ) {
+                                            Image(
+                                                bitmap = prevSnap,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(top = statusInset),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = 0.24f * (1f - wp))),
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = null,
+                                            tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.35f * wp),
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .graphicsLayer {
+                                                    translationX = -size.width * 0.4f * (1f - wp)
+                                                },
+                                        )
+                                    }
                                 }
                             } else {
                                 Box(
@@ -606,8 +645,7 @@ private fun StriderRoot(
                             .fillMaxSize()
                             .padding(top = statusInset)
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier)
-                            .kyantLayerBackdrop(webBackdrop),
+                            .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                     ) {
                         key(activeTab.id) {
                             BrowserWebView(
@@ -642,6 +680,8 @@ private fun StriderRoot(
                     }
                 }
             }
+        }
+        // Close pageSceneBackdrop wrapper before FloatingAddressPill overlays
         }
 
         // Top-position floating address pill when browsing a site
@@ -1818,6 +1858,11 @@ private fun BrowserWebView(
                             val uri = request?.url ?: return false
                             val scheme = uri.scheme?.lowercase() ?: return false
                             if (scheme == "http" || scheme == "https" || scheme == "file" || scheme == "about") {
+                                if (request.isForMainFrame) {
+                                    view?.url?.takeIf { it.isNotBlank() && it != uri.toString() }?.let { prev ->
+                                        viewModel.capturePageSnapshot(tab.id, prev)
+                                    }
+                                }
                                 return false
                             }
                             return runCatching {
@@ -1867,7 +1912,10 @@ private fun BrowserWebView(
                             }
                             viewModel.recordHistory(tab.id, title, u)
                             view?.let { viewModel.injectScriptsAndStyles(it, u) }
-                            view?.postDelayed({ viewModel.captureTabPreview(tab.id) }, 350L)
+                            view?.postDelayed({
+                                viewModel.captureTabPreview(tab.id)
+                                viewModel.capturePageSnapshot(tab.id, u)
+                            }, 350L)
                         }
 
                         override fun doUpdateVisitedHistory(
@@ -1881,6 +1929,9 @@ private fun BrowserWebView(
                                     canGoBack = view?.canGoBack() == true,
                                     canGoForward = view?.canGoForward() == true,
                                 )
+                            }
+                            if (!isReload && !url.isNullOrBlank()) {
+                                view?.postDelayed({ viewModel.capturePageSnapshot(tab.id, url) }, 300L)
                             }
                         }
 
