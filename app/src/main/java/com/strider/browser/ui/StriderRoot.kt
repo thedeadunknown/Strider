@@ -29,6 +29,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -76,10 +77,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
@@ -1381,23 +1384,34 @@ private fun StriderRoot(
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left circle: Search on Home/Tabs, Back on loaded websites
-                FloatingCircleActionButton(
-                    icon = if (showAddressPillOnBrowse) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Search,
-                    contentDescription = if (showAddressPillOnBrowse) "Back" else "Search",
+                // Left morphing pill: [ Search/Back ] on Home/Web  <->  [ + | Delete ] on Tabs
+                val addTabBtnBoundsRef = remember { arrayOfNulls<Rect>(1) }
+                MorphingLeftActionPill(
+                    tabsOpen = tabsOpen,
+                    showBack = showAddressPillOnBrowse,
                     backdrop = navGlassBackdrop,
                     isDark = isDark,
                     blurEnabled = s.blurEnabled,
                     blurIntensity = s.blurIntensity,
                     liquidGlassEnabled = useLens,
                     tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
-                    onClick = {
+                    onAddButtonBounds = { b -> if (!b.isEmpty) addTabBtnBoundsRef[0] = b },
+                    onPrimaryClick = {
                         haptics.tap()
                         if (showAddressPillOnBrowse) {
                             triggerWebBack()
                         } else {
                             viewModel.setAddressEditorOpen(true)
                         }
+                    },
+                    onNewTab = {
+                        haptics.tap()
+                        openNewTabWithZoom(false, addTabBtnBoundsRef[0])
+                    },
+                    onCloseAllTabs = {
+                        haptics.confirm()
+                        val freshId = viewModel.closeAllTabs()
+                        openTabWithZoom(freshId, addTabBtnBoundsRef[0], viewModel.getStartPagePreview(), true)
                     },
                 )
 
@@ -1823,6 +1837,115 @@ private fun ClosedTabUndoPill(
                 fontWeight = FontWeight.SemiBold,
                 color = undoFg,
             )
+        }
+    }
+}
+
+@Composable
+private fun MorphingLeftActionPill(
+    tabsOpen: Boolean,
+    showBack: Boolean,
+    backdrop: com.kyant.backdrop.Backdrop?,
+    isDark: Boolean,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
+    tint: Color,
+    onAddButtonBounds: (Rect) -> Unit,
+    onPrimaryClick: () -> Unit,
+    onNewTab: () -> Unit,
+    onCloseAllTabs: () -> Unit,
+) {
+    val pillWidth by animateDpAsState(
+        targetValue = if (tabsOpen) 112.dp else 64.dp,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
+        label = "leftPillWidth",
+    )
+    LiquidGlassPill(
+        backdrop = backdrop,
+        isDark = isDark,
+        blurEnabled = blurEnabled,
+        blurIntensity = blurIntensity,
+        liquidGlassEnabled = liquidGlassEnabled,
+        height = 64.dp,
+        modifier = Modifier
+            .width(pillWidth)
+            .height(64.dp),
+    ) {
+        AnimatedContent(
+            targetState = tabsOpen,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.78f)) togetherWith
+                    (fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.78f))
+            },
+            label = "leftPillContent",
+            modifier = Modifier.fillMaxSize(),
+        ) { inTabs ->
+            if (inTabs) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .onGloballyPositioned { coords ->
+                                onAddButtonBounds(coords.boundsInRoot())
+                            }
+                            .clickable(onClick = onNewTab),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New tab",
+                            tint = tint,
+                            modifier = Modifier.size(25.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(onClick = onCloseAllTabs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Close all tabs",
+                            tint = tint,
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = onPrimaryClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        targetState = if (showBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Search,
+                        transitionSpec = {
+                            (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.72f)) togetherWith
+                                (fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.72f))
+                        },
+                        label = "leftSingleIcon",
+                    ) { targetIcon ->
+                        Icon(
+                            imageVector = targetIcon,
+                            contentDescription = if (showBack) "Back" else "Search",
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
