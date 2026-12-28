@@ -112,6 +112,17 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun getTabPreview(tabId: String): ImageBitmap? = tabPreviews[tabId]
 
+    fun getTabZoomSnapshot(tabId: String): ImageBitmap? {
+        val wv = webViews[tabId]
+        val liveUrl = wv?.url?.takeIf { it.isNotBlank() && it != "about:blank" }
+        val snapMap = historySnapshots[tabId]
+        if (liveUrl != null && snapMap != null) {
+            snapMap[liveUrl]?.let { return it }
+            snapMap[liveUrl.substringBefore('#')]?.let { return it }
+        }
+        return tabPreviews[tabId]
+    }
+
     fun getPreviousPageUrl(tabId: String): String? {
         val wv = webViews[tabId] ?: return null
         val list = runCatching { wv.copyBackForwardList() }.getOrNull() ?: return null

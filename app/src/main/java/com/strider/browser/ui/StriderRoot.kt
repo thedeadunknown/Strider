@@ -92,6 +92,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -204,6 +205,14 @@ fun StriderApp(
 private data class PendingSslError(
     val host: String,
     val handler: SslErrorHandler,
+)
+
+private data class TabZoomState(
+    val tabId: String,
+    val targetBounds: Rect,
+    val preview: ImageBitmap?,
+    val isIncognito: Boolean,
+    val isMinimize: Boolean,
 )
 
 private const val BackParallaxRatio = StriderPageMotion.ParallaxRatio
@@ -373,9 +382,86 @@ private fun StriderRoot(
         state.addressEditorOpen ||
         state.findState.active
 
+    val tabCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
+    var tabZoom by remember { mutableStateOf<TabZoomState?>(null) }
+    val tabZoomProgress = remember { Animatable(0f) }
+
+    val openTabsWithZoom: () -> Unit = {
+        if (pagerState.currentPage == 0 && tabZoom == null) {
+            val activeTab = state.activeTab
+            if (!activeTab.isStartPage) {
+                viewModel.capturePageSnapshot(activeTab.id)
+                viewModel.captureTabPreview(activeTab.id)
+            }
+            val snap = if (activeTab.isStartPage) null else viewModel.getTabZoomSnapshot(activeTab.id)
+            val dm = context.resources.displayMetrics
+            val fallback = Rect(
+                left = dm.widthPixels * 0.06f,
+                top = dm.heightPixels * 0.20f,
+                right = dm.widthPixels * 0.48f,
+                bottom = dm.heightPixels * 0.40f,
+            )
+            val target = tabCardBoundsMap[activeTab.id] ?: fallback
+            tabZoom = TabZoomState(
+                tabId = activeTab.id,
+                targetBounds = target,
+                preview = snap,
+                isIncognito = activeTab.isIncognito,
+                isMinimize = true,
+            )
+            scope.launch {
+                tabZoomProgress.snapTo(0f)
+                pagerState.scrollToPage(1)
+                tabZoomProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 320, easing = StriderPageMotion.PageSlideEasing),
+                )
+                tabZoom = null
+            }
+        } else if (pagerState.currentPage != 1) {
+            scope.launch { pagerState.animateScrollToPage(1) }
+        }
+    }
+
+    val openTabWithZoom: (String, Rect?) -> Unit = { tabId, bounds ->
+        if (tabZoom == null) {
+            val targetTab = state.tabs.firstOrNull { it.id == tabId }
+            val snap = if (targetTab?.isStartPage == true) null else viewModel.getTabZoomSnapshot(tabId)
+            val dm = context.resources.displayMetrics
+            val fallback = Rect(
+                left = dm.widthPixels * 0.06f,
+                top = dm.heightPixels * 0.20f,
+                right = dm.widthPixels * 0.48f,
+                bottom = dm.heightPixels * 0.40f,
+            )
+            val resolvedBounds = bounds ?: tabCardBoundsMap[tabId] ?: fallback
+            viewModel.selectTab(tabId)
+            tabZoom = TabZoomState(
+                tabId = tabId,
+                targetBounds = resolvedBounds,
+                preview = snap,
+                isIncognito = targetTab?.isIncognito == true,
+                isMinimize = false,
+            )
+            scope.launch {
+                tabZoomProgress.snapTo(1f)
+                pagerState.scrollToPage(0)
+                tabZoomProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 320, easing = StriderPageMotion.PageSlideEasing),
+                )
+                withFrameNanos { }
+                tabZoom = null
+            }
+        } else {
+            viewModel.selectTab(tabId)
+            scope.launch { pagerState.animateScrollToPage(0) }
+        }
+    }
+
     // Modal & pager BackHandlers (strictly mutually exclusive with PredictiveBackScreen hosts below).
     BackHandler(enabled = pagerState.currentPage != 0 && !anySubpageOpen && !modalOverlayOpen) {
-        scope.launch { pagerState.animateScrollToPage(0) }
+        openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
     }
     BackHandler(enabled = modalOverlayOpen) {
         when {
@@ -630,7 +716,9 @@ private fun StriderRoot(
                         state = state,
                         viewModel = viewModel,
                         bottomPadding = navBarInset + 92.dp,
-                        onJumpToBrowse = { scope.launch { pagerState.animateScrollToPage(0) } },
+                        onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId]) },
+                        onTabCardBounds = { id, rect -> tabCardBoundsMap[id] = rect },
+                        onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
                     )
                 }
             }
@@ -964,10 +1052,11 @@ private fun StriderRoot(
                 LiquidBottomTabs(
                     selectedTabIndex = { pagerState.targetPage },
                     onTabSelected = { idx ->
-                        if (pagerState.currentPage == 0 && idx != 0) {
-                            viewModel.captureTabPreview()
+                        if (idx == 1 && pagerState.currentPage == 0) {
+                            openTabsWithZoom()
+                        } else if (idx == 0 && pagerState.currentPage == 1) {
+                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
                         }
-                        scope.launch { pagerState.animateScrollToPage(idx) }
                     },
                     backdrop = navGlassBackdrop,
                     tabsCount = navTabs.size,
@@ -986,10 +1075,11 @@ private fun StriderRoot(
                         LiquidBottomTab(
                             onClick = {
                                 haptics.tick()
-                                if (pagerState.currentPage == 0 && idx != 0) {
-                                    viewModel.captureTabPreview()
+                                if (idx == 1 && pagerState.currentPage == 0) {
+                                    openTabsWithZoom()
+                                } else if (idx == 0 && pagerState.currentPage == 1) {
+                                    openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
                                 }
-                                scope.launch { pagerState.animateScrollToPage(idx) }
                             },
                         ) {
                             Icon(
@@ -1041,6 +1131,17 @@ private fun StriderRoot(
             )
         }
     }
+
+        // Safari-style tab minimize / maximize hero zoom overlay
+        tabZoom?.let { zoom ->
+            TabZoomOverlay(
+                zoom = zoom,
+                progress = { tabZoomProgress.value },
+                surfaceColor = surfaceColor,
+                accentColor = colorScheme.primary,
+                statusInset = statusInset,
+            )
+        }
 
         // Slide-in Library subpage (opened from Menu -> Bookmarks / History)
         PredictiveSlidePage(
@@ -2085,6 +2186,78 @@ private fun BrowserWebView(
             }
         },
     )
+}
+
+@Composable
+private fun TabZoomOverlay(
+    zoom: TabZoomState,
+    progress: () -> Float,
+    surfaceColor: Color,
+    accentColor: Color,
+    statusInset: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .layout { measurable, constraints ->
+                val fullW = constraints.maxWidth.coerceAtLeast(1).toFloat()
+                val fullH = constraints.maxHeight.coerceAtLeast(1).toFloat()
+                val p = progress().coerceIn(0f, 1f)
+                val t = zoom.targetBounds
+                val curL = 0f + (t.left - 0f) * p
+                val curT = 0f + (t.top - 0f) * p
+                val curR = fullW + (t.right - fullW) * p
+                val curB = fullH + (t.bottom - fullH) * p
+                val curW = (curR - curL).roundToInt().coerceAtLeast(1)
+                val curH = (curB - curT).roundToInt().coerceAtLeast(1)
+                val placeable = measurable.measure(
+                    constraints.copy(minWidth = curW, maxWidth = curW, minHeight = curH, maxHeight = curH),
+                )
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.place(curL.roundToInt(), curT.roundToInt())
+                }
+            }
+            .graphicsLayer {
+                val p = progress().coerceIn(0f, 1f)
+                val corner = (12f * p).dp
+                shape = RoundedCornerShape(corner)
+                clip = true
+                shadowElevation = 24f * p
+                alpha = if (zoom.isMinimize) {
+                    ((1f - p) / 0.14f).coerceIn(0f, 1f)
+                } else {
+                    (p / 0.14f).coerceIn(0f, 1f).let { fadeStart ->
+                        if (p < 0.14f) fadeStart else 1f
+                    }
+                }
+            }
+            .background(surfaceColor),
+    ) {
+        val snap = zoom.preview
+        if (snap != null) {
+            Image(
+                bitmap = snap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = statusInset * (1f - progress().coerceIn(0f, 1f))),
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (zoom.isIncognito) Icons.Rounded.DarkMode else Icons.Filled.Home,
+                    contentDescription = null,
+                    tint = accentColor.copy(alpha = 0.45f),
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable

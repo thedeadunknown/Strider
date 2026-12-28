@@ -26,12 +26,20 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,15 +70,26 @@ fun TabsScreen(
     viewModel: StriderViewModel,
     bottomPadding: Dp,
     onJumpToBrowse: () -> Unit,
+    onTabCardBounds: (tabId: String, bounds: Rect) -> Unit = { _, _ -> },
+    onSelectTab: ((tabId: String, bounds: Rect?) -> Unit)? = null,
 ) {
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
+    var rootLeft by remember { mutableFloatStateOf(0f) }
+    var rootTop by remember { mutableFloatStateOf(0f) }
     // Observe preview updates so thumbnails appear immediately once captured.
     @Suppress("UNUSED_VARIABLE")
     val previewTick = viewModel.previewVersion
 
     Scaffold(
+        modifier = Modifier.onGloballyPositioned { coords ->
+            val b = coords.boundsInRoot()
+            if (!b.isEmpty) {
+                rootLeft = b.left
+                rootTop = b.top
+            }
+        },
         topBar = {
             GlassTopAppBar(
                 expandable = true,
@@ -152,6 +171,7 @@ fun TabsScreen(
                                 colorScheme.surfaceContainer
                             }
                             val preview = viewModel.getTabPreview(tab.id)
+                            var thumbBounds by remember(tab.id) { mutableStateOf<Rect?>(null) }
                             Card(
                                 modifier = Modifier
                                     .weight(1f)
@@ -159,8 +179,12 @@ fun TabsScreen(
                                 colors = CardDefaults.defaultColors(color = cardBg),
                                 onClick = {
                                     haptics.tick()
-                                    viewModel.selectTab(tab.id)
-                                    onJumpToBrowse()
+                                    if (onSelectTab != null) {
+                                        onSelectTab(tab.id, thumbBounds)
+                                    } else {
+                                        viewModel.selectTab(tab.id)
+                                        onJumpToBrowse()
+                                    }
                                 },
                             ) {
                                 Column(
@@ -213,7 +237,20 @@ fun TabsScreen(
                                             .fillMaxWidth()
                                             .height(136.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(colorScheme.surface),
+                                            .background(colorScheme.surface)
+                                            .onGloballyPositioned { coords ->
+                                                val b = coords.boundsInRoot()
+                                                if (!b.isEmpty) {
+                                                    val normalized = Rect(
+                                                        left = b.left - rootLeft,
+                                                        top = b.top - rootTop,
+                                                        right = b.right - rootLeft,
+                                                        bottom = b.bottom - rootTop,
+                                                    )
+                                                    thumbBounds = normalized
+                                                    onTabCardBounds(tab.id, normalized)
+                                                }
+                                            },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (preview != null) {
