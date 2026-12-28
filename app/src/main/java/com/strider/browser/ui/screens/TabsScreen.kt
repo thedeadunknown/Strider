@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,6 +80,7 @@ fun TabsScreen(
     onSelectTab: ((tabId: String, bounds: Rect?) -> Unit)? = null,
     flyingTabId: String? = null,
     flyingTabProgress: () -> Float = { 1f },
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val haptics = rememberAppHaptics()
     val isDark = LocalIsDarkTheme.current
@@ -123,6 +126,7 @@ fun TabsScreen(
     ) { innerPadding ->
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .scrollEndHaptic()
@@ -136,7 +140,7 @@ fun TabsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                item {
+                item(key = "tabs_actions") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -164,7 +168,7 @@ fun TabsScreen(
                 }
 
                 state.tabs.chunked(2).forEach { pair ->
-                    item {
+                    item(key = pair.joinToString("|") { it.id }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

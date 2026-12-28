@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -399,6 +400,8 @@ private fun StriderRoot(
         state.findState.active
 
     val tabCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
+    val tabsListState = rememberLazyListState()
+    var lastVisibleTabIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val density = LocalDensity.current
@@ -428,7 +431,11 @@ private fun StriderRoot(
     val openTabsWithZoom: () -> Unit = {
         if (!tabsOpen && flyingTabId == null) {
             val activeTab = state.activeTab
-            val target = tabCardBoundsMap[activeTab.id] ?: estimateTabCardBounds(activeTab.id)
+            val activeIdx = state.tabs.indexOfFirst { it.id == activeTab.id }.coerceAtLeast(0)
+            val activeRowItemIdx = (activeIdx / 2) + 1
+            val isKnownVisible = activeTab.id in lastVisibleTabIds
+            val cachedBounds = if (isKnownVisible) tabCardBoundsMap[activeTab.id] else null
+            val target = cachedBounds ?: estimateTabCardBounds(activeTab.id)
             activeZoomBounds = target
             flyingIsStartPage = activeTab.isStartPage
             flyingIsIncognito = activeTab.isIncognito
@@ -439,11 +446,18 @@ private fun StriderRoot(
                 flyingTabId = activeTab.id
                 tabsOpen = true
                 scope.launch {
+                    if (!isKnownVisible) {
+                        tabsListState.scrollToItem(activeRowItemIdx)
+                    }
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
                         animationSpec = tween(durationMillis = 320, easing = safariZoomEasing),
                     )
+                    lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
+                        .flatMap { it.key.toString().split("|") }
+                        .filter { it.isNotBlank() && it != "tabs_actions" }
+                        .toSet()
                     flyingTabId = null
                     flyingSnapshot = null
                 }
@@ -454,11 +468,18 @@ private fun StriderRoot(
                     flyingSnapshot = bmp ?: viewModel.getTabPreview(activeTab.id)
                     flyingTabId = activeTab.id
                     tabsOpen = true
+                    if (!isKnownVisible) {
+                        tabsListState.scrollToItem(activeRowItemIdx)
+                    }
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
                         targetValue = 1f,
                         animationSpec = tween(durationMillis = 320, easing = safariZoomEasing),
                     )
+                    lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
+                        .flatMap { it.key.toString().split("|") }
+                        .filter { it.isNotBlank() && it != "tabs_actions" }
+                        .toSet()
                     flyingTabId = null
                     flyingSnapshot = null
                 }
@@ -467,10 +488,17 @@ private fun StriderRoot(
     }
 
     val openTabWithZoom: (String, Rect?) -> Unit = { tabId, bounds ->
+        if (tabsOpen || tabsProgress.value > 0.001f) {
+            lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
+                .flatMap { it.key.toString().split("|") }
+                .filter { it.isNotBlank() && it != "tabs_actions" }
+                .toSet()
+        }
         val targetTab = state.tabs.firstOrNull { it.id == tabId }
         val resolvedBounds = bounds?.takeIf { !it.isEmpty }
             ?: tabCardBoundsMap[tabId]
             ?: estimateTabCardBounds(tabId)
+        tabCardBoundsMap[tabId] = resolvedBounds
         activeZoomBounds = resolvedBounds
         flyingIsStartPage = targetTab?.isStartPage == true
         flyingIsIncognito = targetTab?.isIncognito == true
@@ -952,6 +980,7 @@ private fun StriderRoot(
                     onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
                     flyingTabId = if (pTabs in 0.001f..0.999f) flyingTabId else null,
                     flyingTabProgress = { tabsProgress.value },
+                    listState = tabsListState,
                 )
             }
             if (pTabs < 0.999f) {
