@@ -246,7 +246,7 @@ private fun StriderRoot(
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val tabsProgress = remember { Animatable(if (tabsOpen) 1f else 0f) }
     var isZoomAnimating by remember { mutableStateOf(false) }
-    var mountActiveTabContent by remember { mutableStateOf(!tabsOpen) }
+    var tabsLayerVisible by remember { mutableStateOf(tabsOpen) }
     var activeZoomBounds by remember { mutableStateOf(Rect.Zero) }
     var flyingSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
     var flyingTabId by remember { mutableStateOf<String?>(null) }
@@ -255,7 +255,7 @@ private fun StriderRoot(
     var flyingRevealFade by remember { mutableStateOf(false) }
     val flyingAlpha by animateFloatAsState(
         targetValue = if (flyingRevealFade) 0f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = 90),
         label = "flyingHandOff",
     )
     val startPageGraphicsLayer = rememberGraphicsLayer()
@@ -452,8 +452,8 @@ private fun StriderRoot(
                 flyingSnapshot = viewModel.getTabPreview(activeTab.id)
                 flyingTabId = activeTab.id
                 isZoomAnimating = true
+                tabsLayerVisible = true
                 tabsOpen = true
-                mountActiveTabContent = false
                 scope.launch {
                     if (!isKnownVisible) {
                         tabsListState.scrollToItem(activeRowItemIdx)
@@ -478,8 +478,8 @@ private fun StriderRoot(
                     flyingSnapshot = bmp ?: viewModel.getTabPreview(activeTab.id)
                     flyingTabId = activeTab.id
                     isZoomAnimating = true
+                    tabsLayerVisible = true
                     tabsOpen = true
-                    mountActiveTabContent = false
                     if (!isKnownVisible) {
                         tabsListState.scrollToItem(activeRowItemIdx)
                     }
@@ -518,26 +518,26 @@ private fun StriderRoot(
         flyingSnapshot = viewModel.getTabPreview(tabId)
         flyingRevealFade = false
         flyingTabId = tabId
+        // Select tab immediately so WebView stays warm / renders behind the flying card during the entire zoom!
         viewModel.selectTab(tabId)
         if (tabsOpen || tabsProgress.value > 0.001f) {
             isZoomAnimating = true
-            mountActiveTabContent = false
+            tabsLayerVisible = true
             tabsOpen = false
             scope.launch {
                 tabsProgress.snapTo(1f)
                 tabsProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 310, easing = safariZoomEasing),
+                    animationSpec = tween(durationMillis = 300, easing = safariZoomEasing),
                 )
-                // Mount live tab content AFTER the flying animation finishes so WebView attach never drops frames!
-                mountActiveTabContent = true
+                // Remove TabsScreen + dim scrim immediately at p=0 so the flying card reveals the bright live WebView directly.
+                tabsLayerVisible = false
                 if (targetTab?.isStartPage == true) {
                     withFrameNanos { }
                     isZoomAnimating = false
                     flyingTabId = null
                     flyingSnapshot = null
                 } else {
-                    withFrameNanos { }
                     val wv = viewModel.getWebView(tabId)
                     var settled = false
                     if (wv != null && wv.width > 0) {
@@ -553,12 +553,12 @@ private fun StriderRoot(
                             },
                         )
                     }
-                    kotlinx.coroutines.delay(130L)
+                    kotlinx.coroutines.delay(140L)
                     if (!settled) {
                         settled = true
                         flyingRevealFade = true
                     }
-                    kotlinx.coroutines.delay(120L)
+                    kotlinx.coroutines.delay(100L)
                     isZoomAnimating = false
                     flyingTabId = null
                     flyingSnapshot = null
@@ -566,7 +566,7 @@ private fun StriderRoot(
                 }
             }
         } else {
-            mountActiveTabContent = true
+            tabsLayerVisible = false
             isZoomAnimating = false
             flyingTabId = null
             flyingSnapshot = null
@@ -745,9 +745,10 @@ private fun StriderRoot(
                 ),
         ) {
         // 1. High-performance Safari-style tab switcher stack:
-        //    ZERO per-frame recompositions — tabsProgress.value is ONLY read inside graphicsLayer / drawWithContent.
-        val showTabsLayer = tabsOpen || isZoomAnimating
-        val showActiveTabLayer = !tabsOpen && mountActiveTabContent
+        //    - Active tab stays mounted underneath TabsScreen so it stays warm and renders during tab zoom (0 black flash).
+        //    - tabsProgress.value is ONLY read inside graphicsLayer / drawWithContent (0 per-frame recompositions).
+        val showTabsLayer = tabsOpen || tabsLayerVisible
+        val showActiveTabLayer = true
         val maxTabsBlurPx = with(density) { 16.dp.toPx() }
         val blurEffectCache = remember { arrayOfNulls<Pair<Int, RenderEffect>>(1) }
 
@@ -1021,14 +1022,15 @@ private fun StriderRoot(
                     scrollBehavior = tabsScrollBehavior,
                 )
             }
-            if (isZoomAnimating) {
+            if (isZoomAnimating && tabsLayerVisible) {
                 val scrimColor = Color.Black
                 val maxScrimAlpha = if (isDark) 0.40f else 0.18f
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = (1f - tabsProgress.value.coerceIn(0f, 1f)) * maxScrimAlpha
+                            val p = tabsProgress.value.coerceIn(0f, 1f)
+                            alpha = if (p < 0.01f) 0f else (1f - p) * maxScrimAlpha
                         }
                         .background(scrimColor),
                 )
