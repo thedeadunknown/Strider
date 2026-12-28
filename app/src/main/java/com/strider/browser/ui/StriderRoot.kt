@@ -97,6 +97,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +105,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -263,6 +265,28 @@ private fun StriderRoot(
     // WebView button/classic back-slide progress (0f = resting, 1f = slid off right)
     val webBackProgress = remember { Animatable(0f) }
     var webBackAnimating by remember { mutableStateOf(false) }
+    // Keeps the previous page snapshot visible across Chromium's async goBack() frames so
+    // the departing page never flashes back for 1–2 frames after releasing a back gesture.
+    var webHoldSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(webHoldSnapshot) {
+        if (webHoldSnapshot != null) {
+            kotlinx.coroutines.delay(550L)
+            webHoldSnapshot = null
+        }
+    }
+
+    val performGoBackWithHold: () -> Unit = {
+        val snap = if (viewModel.activeWebView()?.canGoBack() == true) {
+            viewModel.getPreviousPageSnapshot(state.activeTabId)
+        } else {
+            null
+        }
+        if (snap != null) {
+            webHoldSnapshot = snap
+        }
+        viewModel.goBack()
+    }
 
     LaunchedEffect(libraryOpen) {
         if (libraryOpen) {
@@ -330,7 +354,7 @@ private fun StriderRoot(
                         targetValue = 1f,
                         animationSpec = StriderPageMotion.pageSlideFloatSpec((280 * remaining).toInt().coerceAtLeast(120)),
                     )
-                    viewModel.goBack()
+                    performGoBackWithHold()
                     webBackProgress.snapTo(0f)
                 } finally {
                     webBackAnimating = false
@@ -625,7 +649,7 @@ private fun StriderRoot(
                 onBack = {
                     if (webSkipExit) {
                         webSkipExit = false
-                        viewModel.goBack()
+                        performGoBackWithHold()
                     } else {
                         triggerWebBack()
                     }
@@ -663,6 +687,15 @@ private fun StriderRoot(
                                 onSslError = { host, handler ->
                                     pendingSsl = PendingSslError(host, handler)
                                 },
+                                onPageVisualReady = {
+                                    if (webHoldSnapshot != null) {
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            withFrameNanos { }
+                                            webHoldSnapshot = null
+                                        }
+                                    }
+                                },
                             )
                         }
                         if (activeTab.isLoading && activeTab.progress in 1..99) {
@@ -679,6 +712,17 @@ private fun StriderRoot(
                         SlidingLeftEdgeShadow(isDark = isDark)
                     }
                 }
+            }
+            webHoldSnapshot?.let { hold ->
+                Image(
+                    bitmap = hold,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = statusInset),
+                )
             }
         }
         // Close pageSceneBackdrop wrapper before FloatingAddressPill overlays
@@ -1757,6 +1801,7 @@ private fun BrowserWebView(
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onHideCustomView: () -> Unit,
     onSslError: (String, SslErrorHandler) -> Unit,
+    onPageVisualReady: () -> Unit,
 ) {
     val context = LocalContext.current
     AndroidView(
@@ -1897,6 +1942,11 @@ private fun BrowserWebView(
                             }
                         }
 
+                        override fun onPageCommitVisible(view: WebView?, url: String?) {
+                            super.onPageCommitVisible(view, url)
+                            onPageVisualReady()
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             val u = url ?: return
                             val title = view?.title?.takeIf { it.isNotBlank() } ?: u
@@ -1911,6 +1961,7 @@ private fun BrowserWebView(
                                 )
                             }
                             viewModel.recordHistory(tab.id, title, u)
+                            onPageVisualReady()
                             view?.let { viewModel.injectScriptsAndStyles(it, u) }
                             view?.postDelayed({
                                 viewModel.captureTabPreview(tab.id)
