@@ -646,8 +646,9 @@ private fun StriderRoot(
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
     val navBarBottomPad = (navBarInset - 4.dp).coerceAtLeast(10.dp)
     val bottomChromePad = navBarBottomPad + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 136.dp else 80.dp
-    val barsVisible = !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
-    val canCollapseBottomBars = showAddressPillOnBrowse &&
+    val barsVisible = !s.autoHideBars || !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
+    val canCollapseBottomBars = !s.autoHideBars &&
+        showAddressPillOnBrowse &&
         s.toolbarPosition == ToolbarPosition.BOTTOM &&
         !tabsOpen &&
         !state.addressEditorOpen &&
@@ -1230,17 +1231,18 @@ private fun StriderRoot(
         }
 
         // Bottom-position floating address pill when browsing a site:
-        // smoothly drops down & shrinks left of the Menu circle while scrolling down.
+        // smoothly drops down & shrinks left of the matching 48dp Menu circle while scrolling down;
+        // fully hides when autoHideBars is enabled in Settings.
         AnimatedVisibility(
-            visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && !state.addressEditorOpen,
+            visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && !state.addressEditorOpen && (!s.autoHideBars || barsVisible),
             enter = slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
                     start = lerp(18.dp, 16.dp, collapseProgress.coerceIn(0f, 1f)),
-                    end = lerp(18.dp, 92.dp, collapseProgress.coerceIn(0f, 1f)),
-                    bottom = lerp(navBarBottomPad + 74.dp, navBarBottomPad + 8.dp, collapseProgress.coerceIn(0f, 1f)),
+                    end = lerp(18.dp, 76.dp, collapseProgress.coerceIn(0f, 1f)),
+                    bottom = lerp(navBarBottomPad + 74.dp, navBarBottomPad, collapseProgress.coerceIn(0f, 1f)),
                 ),
         ) {
             FloatingAddressPill(
@@ -1382,9 +1384,10 @@ private fun StriderRoot(
         }
 
         // 3-piece floating nav bar: [ Search/Back ]  [ Home | Tabs ]  [ Menu ]
-        // On scroll-down over a website (bottom toolbar), Back + Home/Tabs collapse into Menu while Menu stays pinned.
-        val navRowVisible = (barsVisible || (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM)) &&
-            !state.addressEditorOpen
+        // Default on scroll-down over a website (bottom toolbar): Back + Home/Tabs collapse into Menu
+        // while Menu shrinks to 48dp to match the address bar height.
+        // With "Auto-hide bars on scroll" enabled, bars hide completely instead.
+        val navRowVisible = barsVisible && !state.addressEditorOpen
         AnimatedVisibility(
             visible = navRowVisible,
             enter = fadeIn(tween(170)),
@@ -1524,7 +1527,9 @@ private fun StriderRoot(
                     Spacer(Modifier.weight(1f))
                 }
 
-                // Right circle: Menu (morphs to Close × while menu is open)
+                // Right circle: Menu (morphs to Close × while menu is open; shrinks 64dp -> 48dp when collapsed)
+                val menuSize = lerp(64.dp, 48.dp, cp)
+                val menuIconSize = lerp(24.dp, 20.dp, cp)
                 Box(
                     modifier = Modifier.onGloballyPositioned { coords ->
                         menuAnchorBounds = coords.boundsInRoot()
@@ -1539,6 +1544,8 @@ private fun StriderRoot(
                         blurIntensity = s.blurIntensity,
                         liquidGlassEnabled = useLens,
                         tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+                        circleSize = menuSize,
+                        iconSize = menuIconSize,
                         onClick = {
                             haptics.tick()
                             viewModel.setMenuSheetOpen(!state.menuSheetOpen)
@@ -2018,6 +2025,8 @@ private fun FloatingCircleActionButton(
     blurIntensity: Int,
     liquidGlassEnabled: Boolean,
     tint: Color,
+    circleSize: androidx.compose.ui.unit.Dp = 64.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp,
     onClick: () -> Unit,
 ) {
     LiquidGlassPill(
@@ -2026,9 +2035,9 @@ private fun FloatingCircleActionButton(
         blurEnabled = blurEnabled,
         blurIntensity = blurIntensity,
         liquidGlassEnabled = liquidGlassEnabled,
-        height = 64.dp,
+        height = circleSize,
         modifier = Modifier
-            .size(64.dp)
+            .size(circleSize)
             .clip(CircleShape)
             .clickable(onClick = onClick),
     ) {
@@ -2048,7 +2057,7 @@ private fun FloatingCircleActionButton(
                     imageVector = targetIcon,
                     contentDescription = contentDescription,
                     tint = tint,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(iconSize),
                 )
             }
         }

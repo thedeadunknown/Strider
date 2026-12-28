@@ -329,7 +329,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setBarsHiddenByScroll(hidden: Boolean) {
-        if (!uiState.settings.autoHideBars || uiState.barsHiddenByScroll == hidden) return
+        if (uiState.barsHiddenByScroll == hidden) return
         uiState = uiState.copy(barsHiddenByScroll = hidden)
     }
 
