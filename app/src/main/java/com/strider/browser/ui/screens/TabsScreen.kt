@@ -235,7 +235,7 @@ fun TabsScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(136.dp)
+                                            .height(176.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(colorScheme.surface)
                                             .onGloballyPositioned { coords ->

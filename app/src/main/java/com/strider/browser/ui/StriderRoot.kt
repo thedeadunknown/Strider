@@ -68,8 +68,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -101,16 +99,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -122,6 +129,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -207,14 +216,6 @@ private data class PendingSslError(
     val handler: SslErrorHandler,
 )
 
-private data class TabZoomState(
-    val tabId: String,
-    val targetBounds: Rect,
-    val preview: ImageBitmap?,
-    val isIncognito: Boolean,
-    val isMinimize: Boolean,
-)
-
 private const val BackParallaxRatio = StriderPageMotion.ParallaxRatio
 
 @Composable
@@ -234,8 +235,11 @@ private fun StriderRoot(
         NavTab("Home", Icons.Filled.Home),
         NavTab(if (state.tabs.size > 1) "Tabs (${state.tabs.size})" else "Tabs", Icons.Filled.Layers),
     )
-    // Middle pill has 2 real pages (Home=0, Tabs=1); left circle = Search, right circle = Menu.
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { navTabs.size })
+    // Middle pill has 2 real pages (Home=false, Tabs=true); left circle = Search/Back, right circle = Menu.
+    var tabsOpen by rememberSaveable { mutableStateOf(false) }
+    val tabsProgress = remember { Animatable(if (tabsOpen) 1f else 0f) }
+    var activeZoomBounds by remember { mutableStateOf(Rect.Zero) }
+    val startPageGraphicsLayer = rememberGraphicsLayer()
 
     var libraryOpen by rememberSaveable { mutableStateOf(false) }
     var librarySection by rememberSaveable { mutableStateOf(0) }
@@ -383,84 +387,82 @@ private fun StriderRoot(
         state.findState.active
 
     val tabCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    var tabZoom by remember { mutableStateOf<TabZoomState?>(null) }
-    val tabZoomProgress = remember { Animatable(0f) }
+    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val density = LocalDensity.current
+
+    val estimateTabCardBounds: (String) -> Rect = { tabId ->
+        val dm = context.resources.displayMetrics
+        val fullW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+        val fullH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+        val idx = state.tabs.indexOfFirst { it.id == tabId }.coerceAtLeast(0)
+        val col = idx % 2
+        val row = idx / 2
+        with(density) {
+            val outerPad = 12.dp.toPx()
+            val colGap = 10.dp.toPx()
+            val cardInner = 10.dp.toPx()
+            val cardW = (fullW - outerPad * 2f - colGap) / 2f
+            val thumbW = (cardW - cardInner * 2f).coerceAtLeast(64f)
+            val thumbH = 176.dp.toPx()
+            val rowStride = thumbH + 74.dp.toPx()
+            val firstCardTop = statusInset.toPx() + 188.dp.toPx()
+            val left = outerPad + col * (cardW + colGap) + cardInner
+            val top = (firstCardTop + row * rowStride + 34.dp.toPx()).coerceAtMost(fullH - thumbH - 40f)
+            Rect(left = left, top = top, right = left + thumbW, bottom = top + thumbH)
+        }
+    }
 
     val openTabsWithZoom: () -> Unit = {
-        if (pagerState.currentPage == 0 && tabZoom == null) {
+        if (!tabsOpen) {
             val activeTab = state.activeTab
+            val target = tabCardBoundsMap[activeTab.id] ?: estimateTabCardBounds(activeTab.id)
+            activeZoomBounds = target
             if (!activeTab.isStartPage) {
                 viewModel.capturePageSnapshot(activeTab.id)
                 viewModel.captureTabPreview(activeTab.id)
+                tabsOpen = true
+                scope.launch {
+                    tabsProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 360, easing = StriderPageMotion.PageSlideEasing),
+                    )
+                }
+            } else {
+                scope.launch {
+                    runCatching {
+                        val bmp = startPageGraphicsLayer.toImageBitmap()
+                        viewModel.setTabPreview(activeTab.id, bmp)
+                    }
+                    tabsOpen = true
+                    tabsProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 360, easing = StriderPageMotion.PageSlideEasing),
+                    )
+                }
             }
-            val snap = if (activeTab.isStartPage) null else viewModel.getTabZoomSnapshot(activeTab.id)
-            val dm = context.resources.displayMetrics
-            val fallback = Rect(
-                left = dm.widthPixels * 0.06f,
-                top = dm.heightPixels * 0.20f,
-                right = dm.widthPixels * 0.48f,
-                bottom = dm.heightPixels * 0.40f,
-            )
-            val target = tabCardBoundsMap[activeTab.id] ?: fallback
-            tabZoom = TabZoomState(
-                tabId = activeTab.id,
-                targetBounds = target,
-                preview = snap,
-                isIncognito = activeTab.isIncognito,
-                isMinimize = true,
-            )
-            scope.launch {
-                tabZoomProgress.snapTo(0f)
-                pagerState.scrollToPage(1)
-                tabZoomProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 320, easing = StriderPageMotion.PageSlideEasing),
-                )
-                tabZoom = null
-            }
-        } else if (pagerState.currentPage != 1) {
-            scope.launch { pagerState.animateScrollToPage(1) }
         }
     }
 
     val openTabWithZoom: (String, Rect?) -> Unit = { tabId, bounds ->
-        if (tabZoom == null) {
-            val targetTab = state.tabs.firstOrNull { it.id == tabId }
-            val snap = if (targetTab?.isStartPage == true) null else viewModel.getTabZoomSnapshot(tabId)
-            val dm = context.resources.displayMetrics
-            val fallback = Rect(
-                left = dm.widthPixels * 0.06f,
-                top = dm.heightPixels * 0.20f,
-                right = dm.widthPixels * 0.48f,
-                bottom = dm.heightPixels * 0.40f,
-            )
-            val resolvedBounds = bounds ?: tabCardBoundsMap[tabId] ?: fallback
-            viewModel.selectTab(tabId)
-            tabZoom = TabZoomState(
-                tabId = tabId,
-                targetBounds = resolvedBounds,
-                preview = snap,
-                isIncognito = targetTab?.isIncognito == true,
-                isMinimize = false,
-            )
+        val resolvedBounds = bounds?.takeIf { !it.isEmpty }
+            ?: tabCardBoundsMap[tabId]
+            ?: estimateTabCardBounds(tabId)
+        activeZoomBounds = resolvedBounds
+        viewModel.selectTab(tabId)
+        if (tabsOpen || tabsProgress.value > 0.001f) {
+            tabsOpen = false
             scope.launch {
-                tabZoomProgress.snapTo(1f)
-                pagerState.scrollToPage(0)
-                tabZoomProgress.animateTo(
+                tabsProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 320, easing = StriderPageMotion.PageSlideEasing),
+                    animationSpec = tween(durationMillis = 380, easing = StriderPageMotion.PageSlideEasing),
                 )
-                withFrameNanos { }
-                tabZoom = null
             }
-        } else {
-            viewModel.selectTab(tabId)
-            scope.launch { pagerState.animateScrollToPage(0) }
         }
     }
 
-    // Modal & pager BackHandlers (strictly mutually exclusive with PredictiveBackScreen hosts below).
-    BackHandler(enabled = pagerState.currentPage != 0 && !anySubpageOpen && !modalOverlayOpen) {
+    // Modal & tabs BackHandlers (strictly mutually exclusive with PredictiveBackScreen hosts below).
+    BackHandler(enabled = tabsOpen && !anySubpageOpen && !modalOverlayOpen) {
         openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
     }
     BackHandler(enabled = modalOverlayOpen) {
@@ -480,34 +482,38 @@ private fun StriderRoot(
     val surfaceColor = colorScheme.surface
     val outerBackdropBg = if (isDark) Color.Black else Color(0xFFE5E5EA)
     val pageBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
+    val tabsMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val webMiuixBackdrop = rememberMiuixBlurBackdrop(s.blurEnabled)
     val rootBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
     }
-    // Live composited scene (previous page/StartPage + sliding WebView) so the floating
-    // address pill always blurs moving page edges and the previous webpage in real time.
+    // Live composited scene (blurred TabsScreen + scaling active tab + prev-page/StartPage + sliding WebView)
+    // so the floating address pill and nav bar always blur moving layers in real time.
     val pageSceneBackdrop = rememberKyantLayerBackdrop {
         drawRect(surfaceColor)
         drawContent()
     }
     // Captures the live scaled + dimmed scene (including rounded corners & outer gutter)
-    // so the floating nav bar always renders real-time blur during Menu open/close and back swipes.
+    // so the floating nav bar always renders real-time blur during Menu open/close, back swipes, and tab zoom.
     val navGlassBackdrop = rememberKyantLayerBackdrop {
         drawRect(outerBackdropBg)
         drawContent()
     }
 
-    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val showAddressPillOnBrowse = pagerState.currentPage == 0 && !state.activeTab.isStartPage
+    val isWebTabActive = !state.activeTab.isStartPage
+    val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
     val activeGlassBackdrop = if (showAddressPillOnBrowse) pageSceneBackdrop else rootBackdrop
-    val activeMiuixBackdrop = if (showAddressPillOnBrowse) webMiuixBackdrop else pageBackdrop
+    val activeMiuixBackdrop = when {
+        tabsOpen -> tabsMiuixBackdrop
+        showAddressPillOnBrowse -> webMiuixBackdrop
+        else -> pageBackdrop
+    }
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
-    val bottomChromePad = navBarInset + if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
-    val barsVisible = !state.barsHiddenByScroll || pagerState.currentPage != 0 || state.activeTab.isStartPage
+    val bottomChromePad = navBarInset + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 148.dp else 92.dp
+    val barsVisible = !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
     val overlayActive = state.menuSheetOpen || state.addressEditorOpen
     val depthProgress by animateFloatAsState(
         targetValue = if (overlayActive) 1f else 0f,
@@ -617,227 +623,326 @@ private fun StriderRoot(
                 .fillMaxSize()
                 .kyantLayerBackdrop(pageSceneBackdrop),
         ) {
-        // 1. Single backdrop container wrapping HorizontalPager — exact TrueColorOS KSU v3.3.2 pattern.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (pageBackdrop != null) Modifier.miuixLayerBackdrop(pageBackdrop) else Modifier)
-                .kyantLayerBackdrop(rootBackdrop),
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !showAddressPillOnBrowse,
-                beyondViewportPageCount = 1,
-            ) { page ->
-                when (page) {
-                    0 -> {
-                        if (state.activeTab.isStartPage) {
+        // 1. Live Safari-style tab switcher stack:
+        //    - Layer 1: TabsScreen behind, blurred & subtly zoomed while the active tab shrinks/expands over it.
+        //    - Layer 2: Real live active tab (StartPageScreen or BrowserWebView) uniformly scaled & bottom-cropped
+        //               directly into its exact rounded thumbnail card rectangle (zero fake box, zero squash).
+        val pTabs = tabsProgress.value.coerceIn(0f, 1f)
+        val showTabsLayer = tabsOpen || pTabs > 0.001f
+        val showActiveTabLayer = !tabsOpen || pTabs < 0.999f
+
+        if (showTabsLayer) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(surfaceColor)
+                    .graphicsLayer {
+                        val bgScale = 1.05f - 0.05f * pTabs
+                        scaleX = bgScale
+                        scaleY = bgScale
+                        alpha = (pTabs * 1.45f).coerceIn(0f, 1f)
+                    }
+                    .then(
+                        if (s.blurEnabled && pTabs < 0.995f) {
+                            Modifier.blur(
+                                radius = (26f * (1f - pTabs)).dp,
+                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(if (tabsMiuixBackdrop != null) Modifier.miuixLayerBackdrop(tabsMiuixBackdrop) else Modifier)
+                    .kyantLayerBackdrop(rootBackdrop),
+            ) {
+                TabsScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    bottomPadding = navBarInset + 92.dp,
+                    onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId]) },
+                    onTabCardBounds = { id, rect ->
+                        if (tabsProgress.value >= 0.995f) {
+                            tabCardBoundsMap[id] = rect
+                        }
+                    },
+                    onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
+                )
+            }
+            if (pTabs < 0.999f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Color.Black.copy(alpha = (if (isDark) 0.34f else 0.16f) * (1f - pTabs)),
+                        ),
+                )
+            }
+        }
+
+        if (showActiveTabLayer) {
+            val activeTab = state.activeTab
+            val zoomSnap = if (pTabs > 0.01f && !activeTab.isStartPage) {
+                remember(activeTab.id, activeTab.url, viewModel.previewVersion) {
+                    viewModel.getTabZoomSnapshot(activeTab.id)
+                }
+            } else {
+                null
+            }
+            val activeTabCornerPx = with(density) { 12.dp.toPx() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (pTabs > 0.001f) {
+                            val fullW = size.width.coerceAtLeast(1f)
+                            val fullH = size.height.coerceAtLeast(1f)
+                            val t = if (!activeZoomBounds.isEmpty) activeZoomBounds else estimateTabCardBounds(activeTab.id)
+                            val targetScale = (t.width / fullW).coerceIn(0.12f, 1f)
+                            val scale = 1f + (targetScale - 1f) * pTabs
+                            val targetClipH = (t.height / targetScale).coerceIn(1f, fullH)
+                            val clipH = fullH + (targetClipH - fullH) * pTabs
+                            val visualCornerPx = activeTabCornerPx * pTabs
+                            val layerCornerPx = visualCornerPx / scale.coerceAtLeast(0.01f)
+
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = t.left * pTabs
+                            translationY = t.top * pTabs
+                            shape = CroppedRoundedRectShape(clipH, layerCornerPx)
+                            clip = true
+                            shadowElevation = 28f * pTabs
+                            alpha = ((1f - pTabs) / 0.10f).coerceIn(0f, 1f)
+                        }
+                    },
+            ) {
+                // Underlying StartPage / previous-page preview for back-swipe & rootBackdrop blur
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (pageBackdrop != null && !showTabsLayer) Modifier.miuixLayerBackdrop(pageBackdrop) else Modifier)
+                        .then(if (!showTabsLayer) Modifier.kyantLayerBackdrop(rootBackdrop) else Modifier),
+                ) {
+                    if (activeTab.isStartPage) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithContent {
+                                    startPageGraphicsLayer.record {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawContent()
+                                }
+                                .background(surfaceColor),
+                        ) {
                             StartPageScreen(
                                 state = state,
                                 viewModel = viewModel,
                                 topPadding = 0.dp,
                                 bottomPadding = bottomChromePad,
                             )
-                        } else if (maxOf(webBackProgress.value, webDrag) > 0.001f) {
-                            val wp = maxOf(webBackProgress.value, webDrag).coerceIn(0f, 1f)
-                            if (viewModel.activeWebView()?.canGoBack() == true) {
-                                val prevSnap = remember(state.activeTabId, state.activeTab.url, viewModel.previewVersion) {
-                                    viewModel.getPreviousPageSnapshot(state.activeTabId)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(surfaceColor),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (prevSnap != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .graphicsLayer {
-                                                    translationX = -size.width * BackParallaxRatio * (1f - wp)
-                                                },
-                                        ) {
-                                            Image(
-                                                bitmap = prevSnap,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                alignment = Alignment.TopCenter,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(top = statusInset),
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(Color.Black.copy(alpha = 0.24f * (1f - wp))),
-                                            )
-                                        }
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = null,
-                                            tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.35f * wp),
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .graphicsLayer {
-                                                    translationX = -size.width * 0.4f * (1f - wp)
-                                                },
-                                        )
-                                    }
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            translationX = -size.width * BackParallaxRatio * (1f - wp)
-                                        },
-                                ) {
-                                    StartPageScreen(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        topPadding = 0.dp,
-                                        bottomPadding = bottomChromePad,
-                                    )
+                        }
+                    } else if (maxOf(webBackProgress.value, webDrag) > 0.001f) {
+                        val wp = maxOf(webBackProgress.value, webDrag).coerceIn(0f, 1f)
+                        if (viewModel.activeWebView()?.canGoBack() == true) {
+                            val prevSnap = remember(activeTab.id, activeTab.url, viewModel.previewVersion) {
+                                viewModel.getPreviousPageSnapshot(activeTab.id)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(surfaceColor),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (prevSnap != null) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.24f * (1f - wp))),
+                                            .graphicsLayer {
+                                                translationX = -size.width * BackParallaxRatio * (1f - wp)
+                                            },
+                                    ) {
+                                        Image(
+                                            bitmap = prevSnap,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            alignment = Alignment.TopCenter,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(top = statusInset),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color.Black.copy(alpha = 0.24f * (1f - wp))),
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = null,
+                                        tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.35f * wp),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .graphicsLayer {
+                                                translationX = -size.width * 0.4f * (1f - wp)
+                                            },
                                     )
                                 }
                             }
                         } else {
-                            Spacer(modifier = Modifier.fillMaxSize())
-                        }
-                    }
-                    1 -> TabsScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        bottomPadding = navBarInset + 92.dp,
-                        onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId]) },
-                        onTabCardBounds = { id, rect -> tabCardBoundsMap[id] = rect },
-                        onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
-                    )
-                }
-            }
-        }
-
-        // 2. Live hardware WebView rendered into a single offscreen GPU texture (CompositingStrategy.Offscreen)
-        // so Kyant0 Liquid Glass samples a finished GPU texture at 60–120fps with 0ms lag.
-        if (showAddressPillOnBrowse) {
-            val activeTab = state.activeTab
-            val wp = webBackProgress.value
-            val webBackEnabled = !anySubpageOpen && !modalOverlayOpen && pagerState.currentPage == 0
-            PredictiveBackScreen(
-                enabled = webBackEnabled,
-                predictiveEnabled = s.predictiveGestures,
-                cardBackgroundColor = surfaceColor,
-                resetKey = "${activeTab.id}:${activeTab.url}",
-                onProgress = { p -> webDrag = p },
-                onPredictiveCommit = { webSkipExit = true },
-                onBack = {
-                    if (webSkipExit) {
-                        webSkipExit = false
-                        performGoBackWithHold()
-                    } else {
-                        triggerWebBack()
-                    }
-                },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (wp > 0.001f) {
-                                translationX = size.width * wp
-                            }
-                        },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = statusInset)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
-                    ) {
-                        key(activeTab.id) {
-                            BrowserWebView(
-                                tab = activeTab,
-                                viewModel = viewModel,
-                                onRequestFileChooser = onRequestFileChooser,
-                                onShowCustomView = { view, cb ->
-                                    customVideoView = view
-                                    customVideoCallback = cb
-                                },
-                                onHideCustomView = {
-                                    customVideoView = null
-                                    customVideoCallback = null
-                                },
-                                onSslError = { host, handler ->
-                                    pendingSsl = PendingSslError(host, handler)
-                                },
-                                onPageVisualReady = { wv, readyUrl ->
-                                    val expected = webHoldTargetUrl
-                                    if (webHoldSnapshot != null) {
-                                        val urlMatches = expected == null ||
-                                            readyUrl.isNullOrBlank() ||
-                                            readyUrl.substringBefore('#') == expected.substringBefore('#')
-                                        if (urlMatches) {
-                                            val clearHold = {
-                                                scope.launch {
-                                                    val elapsed = System.currentTimeMillis() - webHoldSetAtMs
-                                                    val minWait = (180L - elapsed).coerceAtLeast(0L)
-                                                    if (minWait > 0L) kotlinx.coroutines.delay(minWait)
-                                                    withFrameNanos { }
-                                                    withFrameNanos { }
-                                                    webHoldSnapshot = null
-                                                    webHoldTargetUrl = null
-                                                }
-                                            }
-                                            if (wv != null) {
-                                                wv.postVisualStateCallback(
-                                                    System.nanoTime(),
-                                                    object : WebView.VisualStateCallback() {
-                                                        override fun onComplete(requestId: Long) {
-                                                            clearHold()
-                                                        }
-                                                    },
-                                                )
-                                            } else {
-                                                clearHold()
-                                            }
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        if (activeTab.isLoading && activeTab.progress in 1..99) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(activeTab.progress / 100f)
-                                    .height(2.5.dp)
-                                    .align(Alignment.TopStart)
-                                    .background(colorScheme.primary),
-                            )
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationX = -size.width * BackParallaxRatio * (1f - wp)
+                                    },
+                            ) {
+                                StartPageScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    topPadding = 0.dp,
+                                    bottomPadding = bottomChromePad,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.24f * (1f - wp))),
+                                )
+                            }
                         }
-                    }
-                    if (wp > 0.001f) {
-                        SlidingLeftEdgeShadow(isDark = isDark)
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize().background(surfaceColor))
                     }
                 }
-            }
-            webHoldSnapshot?.let { hold ->
-                Image(
-                    bitmap = hold,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = statusInset),
-                )
+
+                // Live hardware WebView rendered into a single offscreen GPU texture (CompositingStrategy.Offscreen)
+                // so Kyant0 Liquid Glass samples a finished GPU texture at 60–120fps with 0ms lag.
+                if (isWebTabActive) {
+                    // Snapshot placeholder behind cold/restored WebView during zoom animation
+                    if (zoomSnap != null && pTabs > 0.01f) {
+                        Image(
+                            bitmap = zoomSnap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = statusInset),
+                        )
+                    }
+                    val wp = webBackProgress.value
+                    val webBackEnabled = !anySubpageOpen && !modalOverlayOpen && !tabsOpen && pTabs < 0.01f
+                    PredictiveBackScreen(
+                        enabled = webBackEnabled,
+                        predictiveEnabled = s.predictiveGestures,
+                        cardBackgroundColor = surfaceColor,
+                        resetKey = "${activeTab.id}:${activeTab.url}",
+                        onProgress = { p -> webDrag = p },
+                        onPredictiveCommit = { webSkipExit = true },
+                        onBack = {
+                            if (webSkipExit) {
+                                webSkipExit = false
+                                performGoBackWithHold()
+                            } else {
+                                triggerWebBack()
+                            }
+                        },
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    if (wp > 0.001f) {
+                                        translationX = size.width * wp
+                                    }
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = statusInset)
+                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
+                            ) {
+                                key(activeTab.id) {
+                                    BrowserWebView(
+                                        tab = activeTab,
+                                        viewModel = viewModel,
+                                        onRequestFileChooser = onRequestFileChooser,
+                                        onShowCustomView = { view, cb ->
+                                            customVideoView = view
+                                            customVideoCallback = cb
+                                        },
+                                        onHideCustomView = {
+                                            customVideoView = null
+                                            customVideoCallback = null
+                                        },
+                                        onSslError = { host, handler ->
+                                            pendingSsl = PendingSslError(host, handler)
+                                        },
+                                        onPageVisualReady = { wv, readyUrl ->
+                                            val expected = webHoldTargetUrl
+                                            if (webHoldSnapshot != null) {
+                                                val urlMatches = expected == null ||
+                                                    readyUrl.isNullOrBlank() ||
+                                                    readyUrl.substringBefore('#') == expected.substringBefore('#')
+                                                if (urlMatches) {
+                                                    val clearHold = {
+                                                        scope.launch {
+                                                            val elapsed = System.currentTimeMillis() - webHoldSetAtMs
+                                                            val minWait = (180L - elapsed).coerceAtLeast(0L)
+                                                            if (minWait > 0L) kotlinx.coroutines.delay(minWait)
+                                                            withFrameNanos { }
+                                                            withFrameNanos { }
+                                                            webHoldSnapshot = null
+                                                            webHoldTargetUrl = null
+                                                        }
+                                                    }
+                                                    if (wv != null) {
+                                                        wv.postVisualStateCallback(
+                                                            System.nanoTime(),
+                                                            object : WebView.VisualStateCallback() {
+                                                                override fun onComplete(requestId: Long) {
+                                                                    clearHold()
+                                                                }
+                                                            },
+                                                        )
+                                                    } else {
+                                                        clearHold()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                if (activeTab.isLoading && activeTab.progress in 1..99) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(activeTab.progress / 100f)
+                                            .height(2.5.dp)
+                                            .align(Alignment.TopStart)
+                                            .background(colorScheme.primary),
+                                    )
+                                }
+                            }
+                            if (wp > 0.001f) {
+                                SlidingLeftEdgeShadow(isDark = isDark)
+                            }
+                        }
+                    }
+                    webHoldSnapshot?.let { hold ->
+                        Image(
+                            bitmap = hold,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = statusInset),
+                        )
+                    }
+                }
             }
         }
         // Close pageSceneBackdrop wrapper before FloatingAddressPill overlays
@@ -891,7 +996,7 @@ private fun StriderRoot(
 
         // Find-in-page bar floating above bottom chrome
         AnimatedVisibility(
-            visible = state.findState.active && pagerState.currentPage == 0,
+            visible = state.findState.active && !tabsOpen,
             enter = fadeIn(tween(140)),
             exit = fadeOut(tween(120)),
             modifier = Modifier
@@ -991,12 +1096,28 @@ private fun StriderRoot(
                 backdrop = activeMiuixBackdrop,
                 onDismiss = { viewModel.setMenuSheetOpen(false) },
                 onOpenBookmarks = {
-                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
+                    if (!tabsOpen) {
+                        if (state.activeTab.isStartPage) {
+                            scope.launch {
+                                runCatching { viewModel.setTabPreview(state.activeTabId, startPageGraphicsLayer.toImageBitmap()) }
+                            }
+                        } else {
+                            viewModel.captureTabPreview()
+                        }
+                    }
                     librarySection = 0
                     libraryOpen = true
                 },
                 onOpenHistory = {
-                    if (pagerState.currentPage == 0) viewModel.captureTabPreview()
+                    if (!tabsOpen) {
+                        if (state.activeTab.isStartPage) {
+                            scope.launch {
+                                runCatching { viewModel.setTabPreview(state.activeTabId, startPageGraphicsLayer.toImageBitmap()) }
+                            }
+                        } else {
+                            viewModel.captureTabPreview()
+                        }
+                    }
                     librarySection = 1
                     libraryOpen = true
                 },
@@ -1050,11 +1171,11 @@ private fun StriderRoot(
 
                 // Middle capsule pill: Home | Tabs ONLY
                 LiquidBottomTabs(
-                    selectedTabIndex = { pagerState.targetPage },
+                    selectedTabIndex = { if (tabsOpen) 1 else 0 },
                     onTabSelected = { idx ->
-                        if (idx == 1 && pagerState.currentPage == 0) {
+                        if (idx == 1 && !tabsOpen) {
                             openTabsWithZoom()
-                        } else if (idx == 0 && pagerState.currentPage == 1) {
+                        } else if (idx == 0 && tabsOpen) {
                             openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
                         }
                     },
@@ -1068,16 +1189,16 @@ private fun StriderRoot(
                     modifier = Modifier.weight(1f),
                 ) {
                     navTabs.forEachIndexed { idx, tab ->
-                        val selected = pagerState.currentPage == idx
+                        val selected = (if (tabsOpen) 1 else 0) == idx
                         // Always draw base content in inactiveColor: LiquidBottomTabs applies ColorFilter.tint(accentColor)
                         // exclusively inside the sliding pill layer so both Home and Tabs split cleanly half-white / half-accent.
                         val tint = inactiveColor
                         LiquidBottomTab(
                             onClick = {
                                 haptics.tick()
-                                if (idx == 1 && pagerState.currentPage == 0) {
+                                if (idx == 1 && !tabsOpen) {
                                     openTabsWithZoom()
-                                } else if (idx == 0 && pagerState.currentPage == 1) {
+                                } else if (idx == 0 && tabsOpen) {
                                     openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
                                 }
                             },
@@ -1132,17 +1253,6 @@ private fun StriderRoot(
         }
     }
 
-        // Safari-style tab minimize / maximize hero zoom overlay
-        tabZoom?.let { zoom ->
-            TabZoomOverlay(
-                zoom = zoom,
-                progress = { tabZoomProgress.value },
-                surfaceColor = surfaceColor,
-                accentColor = colorScheme.primary,
-                statusInset = statusInset,
-            )
-        }
-
         // Slide-in Library subpage (opened from Menu -> Bookmarks / History)
         PredictiveSlidePage(
             visible = libraryOpen || libraryAnim.value > 0.001f,
@@ -1166,7 +1276,9 @@ private fun StriderRoot(
                     onOpenUrl = { url ->
                         libraryOpen = false
                         viewModel.navigate(url)
-                        scope.launch { pagerState.animateScrollToPage(0) }
+                        if (tabsOpen) {
+                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
+                        }
                     },
                 )
             }
@@ -2188,75 +2300,26 @@ private fun BrowserWebView(
     )
 }
 
-@Composable
-private fun TabZoomOverlay(
-    zoom: TabZoomState,
-    progress: () -> Float,
-    surfaceColor: Color,
-    accentColor: Color,
-    statusInset: androidx.compose.ui.unit.Dp,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .layout { measurable, constraints ->
-                val fullW = constraints.maxWidth.coerceAtLeast(1).toFloat()
-                val fullH = constraints.maxHeight.coerceAtLeast(1).toFloat()
-                val p = progress().coerceIn(0f, 1f)
-                val t = zoom.targetBounds
-                val curL = 0f + (t.left - 0f) * p
-                val curT = 0f + (t.top - 0f) * p
-                val curR = fullW + (t.right - fullW) * p
-                val curB = fullH + (t.bottom - fullH) * p
-                val curW = (curR - curL).roundToInt().coerceAtLeast(1)
-                val curH = (curB - curT).roundToInt().coerceAtLeast(1)
-                val placeable = measurable.measure(
-                    constraints.copy(minWidth = curW, maxWidth = curW, minHeight = curH, maxHeight = curH),
-                )
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    placeable.place(curL.roundToInt(), curT.roundToInt())
-                }
-            }
-            .graphicsLayer {
-                val p = progress().coerceIn(0f, 1f)
-                val corner = (12f * p).dp
-                shape = RoundedCornerShape(corner)
-                clip = true
-                shadowElevation = 24f * p
-                alpha = if (zoom.isMinimize) {
-                    ((1f - p) / 0.14f).coerceIn(0f, 1f)
-                } else {
-                    (p / 0.14f).coerceIn(0f, 1f).let { fadeStart ->
-                        if (p < 0.14f) fadeStart else 1f
-                    }
-                }
-            }
-            .background(surfaceColor),
-    ) {
-        val snap = zoom.preview
-        if (snap != null) {
-            Image(
-                bitmap = snap,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = statusInset * (1f - progress().coerceIn(0f, 1f))),
-            )
-        } else {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (zoom.isIncognito) Icons.Rounded.DarkMode else Icons.Filled.Home,
-                    contentDescription = null,
-                    tint = accentColor.copy(alpha = 0.45f),
-                    modifier = Modifier.size(48.dp),
-                )
-            }
-        }
+private class CroppedRoundedRectShape(
+    private val visibleHeightPx: Float,
+    private val cornerRadiusPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val r = cornerRadiusPx.coerceAtLeast(0f)
+        val h = visibleHeightPx.coerceIn(1f, size.height.coerceAtLeast(1f))
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = h,
+                cornerRadius = CornerRadius(r, r),
+            ),
+        )
     }
 }
 

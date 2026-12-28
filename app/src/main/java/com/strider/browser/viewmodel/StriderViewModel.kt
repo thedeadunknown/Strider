@@ -112,6 +112,11 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun getTabPreview(tabId: String): ImageBitmap? = tabPreviews[tabId]
 
+    fun setTabPreview(tabId: String, bitmap: ImageBitmap) {
+        tabPreviews[tabId] = bitmap
+        previewVersion++
+    }
+
     fun getTabZoomSnapshot(tabId: String): ImageBitmap? {
         val wv = webViews[tabId]
         val liveUrl = wv?.url?.takeIf { it.isNotBlank() && it != "about:blank" }
@@ -178,11 +183,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun captureTabPreview(tabId: String = uiState.activeTabId) {
         val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
-        if (tab.isStartPage) {
-            tabPreviews.remove(tabId)
-            deletePreviewFile(tabId)
-            return
-        }
+        if (tab.isStartPage) return
         val wv = webViews[tabId] ?: return
         val w = wv.width
         val h = wv.height
