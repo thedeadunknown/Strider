@@ -120,6 +120,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
@@ -181,13 +183,17 @@ fun StriderApp(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
-    StriderMiuixTheme(settings = viewModel.uiState.settings) {
-        StriderRoot(
-            viewModel = viewModel,
-            onRequestFileChooser = onRequestFileChooser,
-            onExportBackup = onExportBackup,
-            onImportBackup = onImportBackup,
-        )
+    val navEventOwner = LocalNavigationEventDispatcherOwner.current
+        ?: rememberNavigationEventDispatcherOwner(enabled = true, parent = null)
+    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides navEventOwner) {
+        StriderMiuixTheme(settings = viewModel.uiState.settings) {
+            StriderRoot(
+                viewModel = viewModel,
+                onRequestFileChooser = onRequestFileChooser,
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
+            )
+        }
     }
 }
 
