@@ -165,6 +165,8 @@ import com.strider.browser.ui.screens.BrowserMenuSheet
 import com.strider.browser.ui.screens.DownloadsScreen
 import com.strider.browser.ui.screens.FindInPageBar
 import com.strider.browser.ui.screens.LibraryScreen
+import com.strider.browser.ui.screens.SafariTabCardAspect
+import com.strider.browser.ui.screens.SafariTabCardCorner
 import com.strider.browser.ui.screens.ScriptsScreen
 import com.strider.browser.ui.screens.SettingsScreen
 import com.strider.browser.ui.screens.StartPageScreen
@@ -400,18 +402,18 @@ private fun StriderRoot(
         val row = idx / 2
         with(density) {
             val outerPad = 12.dp.toPx()
-            val colGap = 10.dp.toPx()
-            val cardInner = 10.dp.toPx()
-            val cardW = (fullW - outerPad * 2f - colGap) / 2f
-            val thumbW = (cardW - cardInner * 2f).coerceAtLeast(64f)
-            val thumbH = 176.dp.toPx()
-            val rowStride = thumbH + 74.dp.toPx()
-            val firstCardTop = statusInset.toPx() + 188.dp.toPx()
-            val left = outerPad + col * (cardW + colGap) + cardInner
-            val top = (firstCardTop + row * rowStride + 34.dp.toPx()).coerceAtMost(fullH - thumbH - 40f)
-            Rect(left = left, top = top, right = left + thumbW, bottom = top + thumbH)
+            val colGap = 12.dp.toPx()
+            val cardW = ((fullW - outerPad * 2f - colGap) / 2f).coerceAtLeast(64f)
+            val cardH = cardW / SafariTabCardAspect
+            val rowStride = cardH + 44.dp.toPx()
+            val firstCardTop = statusInset.toPx() + 178.dp.toPx()
+            val left = outerPad + col * (cardW + colGap)
+            val top = (firstCardTop + row * rowStride).coerceAtMost(fullH - cardH - 40f)
+            Rect(left = left, top = top, right = left + cardW, bottom = top + cardH)
         }
     }
+
+    val safariZoomEasing = remember { CubicBezierEasing(0.20f, 0.95f, 0.30f, 1f) }
 
     val openTabsWithZoom: () -> Unit = {
         if (!tabsOpen) {
@@ -425,7 +427,7 @@ private fun StriderRoot(
                 scope.launch {
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 360, easing = StriderPageMotion.PageSlideEasing),
+                        animationSpec = tween(durationMillis = 360, easing = safariZoomEasing),
                     )
                 }
             } else {
@@ -437,7 +439,7 @@ private fun StriderRoot(
                     tabsOpen = true
                     tabsProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 360, easing = StriderPageMotion.PageSlideEasing),
+                        animationSpec = tween(durationMillis = 360, easing = safariZoomEasing),
                     )
                 }
             }
@@ -455,7 +457,7 @@ private fun StriderRoot(
             scope.launch {
                 tabsProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 380, easing = StriderPageMotion.PageSlideEasing),
+                    animationSpec = tween(durationMillis = 380, easing = safariZoomEasing),
                 )
             }
         }
@@ -632,20 +634,21 @@ private fun StriderRoot(
         val showActiveTabLayer = !tabsOpen || pTabs < 0.999f
 
         if (showTabsLayer) {
+            val flyingId = if (pTabs in 0.001f..0.999f) state.activeTabId else null
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(surfaceColor)
                     .graphicsLayer {
-                        val bgScale = 1.05f - 0.05f * pTabs
+                        val bgScale = 1.16f - 0.16f * pTabs
                         scaleX = bgScale
                         scaleY = bgScale
-                        alpha = (pTabs * 1.45f).coerceIn(0f, 1f)
+                        alpha = (pTabs * 1.6f).coerceIn(0f, 1f)
                     }
                     .then(
                         if (s.blurEnabled && pTabs < 0.995f) {
                             Modifier.blur(
-                                radius = (26f * (1f - pTabs)).dp,
+                                radius = (32f * (1f - pTabs)).dp,
                                 edgeTreatment = BlurredEdgeTreatment.Unbounded,
                             )
                         } else {
@@ -666,6 +669,8 @@ private fun StriderRoot(
                         }
                     },
                     onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
+                    flyingTabId = flyingId,
+                    flyingTabProgress = { tabsProgress.value },
                 )
             }
             if (pTabs < 0.999f) {
@@ -673,7 +678,7 @@ private fun StriderRoot(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Color.Black.copy(alpha = (if (isDark) 0.34f else 0.16f) * (1f - pTabs)),
+                            Color.Black.copy(alpha = (if (isDark) 0.36f else 0.18f) * (1f - pTabs)),
                         ),
                 )
             }
@@ -688,7 +693,7 @@ private fun StriderRoot(
             } else {
                 null
             }
-            val activeTabCornerPx = with(density) { 12.dp.toPx() }
+            val activeTabCornerPx = with(density) { SafariTabCardCorner.toPx() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -711,8 +716,8 @@ private fun StriderRoot(
                             translationY = t.top * pTabs
                             shape = CroppedRoundedRectShape(clipH, layerCornerPx)
                             clip = true
-                            shadowElevation = 28f * pTabs
-                            alpha = ((1f - pTabs) / 0.10f).coerceIn(0f, 1f)
+                            shadowElevation = 36f * pTabs
+                            alpha = ((1f - pTabs) / 0.08f).coerceIn(0f, 1f)
                         }
                     },
             ) {
@@ -828,7 +833,7 @@ private fun StriderRoot(
                             alignment = Alignment.TopCenter,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = statusInset),
+                                .padding(top = statusInset * (1f - pTabs)),
                         )
                     }
                     val wp = webBackProgress.value
@@ -861,7 +866,7 @@ private fun StriderRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = statusInset)
+                                    .padding(top = statusInset * (1f - pTabs))
                                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                                     .then(if (webMiuixBackdrop != null) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                             ) {

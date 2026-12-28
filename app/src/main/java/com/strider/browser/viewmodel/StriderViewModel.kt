@@ -189,13 +189,15 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         val h = wv.height
         if (w <= 0 || h <= 0) return
         runCatching {
-            val targetW = 320
+            val targetW = 480
             val scale = targetW.toFloat() / w.toFloat()
-            val cropH = (h * 0.62f).toInt().coerceAtLeast(1)
-            val targetH = (cropH * scale).toInt().coerceIn(180, 420)
+            val cardAspect = 0.68f
+            val cropH = (w.toFloat() / cardAspect).toInt().coerceIn(1, h)
+            val targetH = (cropH * scale).toInt().coerceIn(240, 960)
             val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
             val canvas = Canvas(bmp)
-            canvas.drawColor(android.graphics.Color.WHITE)
+            val bg = if (uiState.settings.themeMode == ThemeMode.LIGHT) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            canvas.drawColor(bg)
             canvas.scale(scale, scale)
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
@@ -205,7 +207,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch(Dispatchers.IO) {
                     runCatching {
                         FileOutputStream(File(previewDir, "$tabId.jpg")).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
                         }
                     }
                 }

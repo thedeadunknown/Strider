@@ -10,19 +10,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -49,10 +51,9 @@ import com.strider.browser.model.BrowserUiState
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
+import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -64,6 +65,9 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
+internal const val SafariTabCardAspect = 0.68f
+internal val SafariTabCardCorner = 18.dp
+
 @Composable
 fun TabsScreen(
     state: BrowserUiState,
@@ -72,8 +76,11 @@ fun TabsScreen(
     onJumpToBrowse: () -> Unit,
     onTabCardBounds: (tabId: String, bounds: Rect) -> Unit = { _, _ -> },
     onSelectTab: ((tabId: String, bounds: Rect?) -> Unit)? = null,
+    flyingTabId: String? = null,
+    flyingTabProgress: () -> Float = { 1f },
 ) {
     val haptics = rememberAppHaptics()
+    val isDark = LocalIsDarkTheme.current
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
     var rootLeft by remember { mutableFloatStateOf(0f) }
@@ -115,129 +122,93 @@ fun TabsScreen(
         popupHost = { },
     ) { innerPadding ->
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollTopAppBar(scrollBehavior)
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = bottomPadding,
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(
-                        text = "New tab",
-                        onClick = {
-                            haptics.tap()
-                            viewModel.newTab(incognito = false)
-                            onJumpToBrowse()
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "Private tab",
-                        onClick = {
-                            haptics.tap()
-                            viewModel.newTab(incognito = true)
-                            onJumpToBrowse()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            state.tabs.chunked(2).forEach { pair ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollTopAppBar(scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = bottomPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        pair.forEach { tab ->
-                            val active = tab.id == state.activeTabId
-                            val borderColor = if (active) colorScheme.primary else Color.Transparent
-                            val cardBg = if (tab.isIncognito) {
-                                colorScheme.tertiaryContainer.copy(alpha = 0.6f)
-                            } else {
-                                colorScheme.surfaceContainer
-                            }
-                            val preview = viewModel.getTabPreview(tab.id)
-                            var thumbBounds by remember(tab.id) { mutableStateOf<Rect?>(null) }
-                            Card(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .border(if (active) 1.5.dp else 0.dp, borderColor, RoundedCornerShape(16.dp)),
-                                colors = CardDefaults.defaultColors(color = cardBg),
-                                onClick = {
-                                    haptics.tick()
-                                    if (onSelectTab != null) {
-                                        onSelectTab(tab.id, thumbBounds)
-                                    } else {
-                                        viewModel.selectTab(tab.id)
-                                        onJumpToBrowse()
-                                    }
-                                },
-                            ) {
+                        TextButton(
+                            text = "New tab",
+                            onClick = {
+                                haptics.tap()
+                                viewModel.newTab(incognito = false)
+                                onJumpToBrowse()
+                            },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            text = "Private tab",
+                            onClick = {
+                                haptics.tap()
+                                viewModel.newTab(incognito = true)
+                                onJumpToBrowse()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                state.tabs.chunked(2).forEach { pair ->
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            pair.forEach { tab ->
+                                val active = tab.id == state.activeTabId
+                                val isFlying = tab.id == flyingTabId
+                                val preview = viewModel.getTabPreview(tab.id)
+                                var cardBounds by remember(tab.id) { mutableStateOf<Rect?>(null) }
+                                val borderColor = when {
+                                    active -> colorScheme.primary.copy(alpha = 0.85f)
+                                    isDark -> Color.White.copy(alpha = 0.09f)
+                                    else -> Color.Black.copy(alpha = 0.08f)
+                                }
+                                val labelIcon = when {
+                                    tab.isIncognito -> Icons.Rounded.DarkMode
+                                    tab.isStartPage -> Icons.Rounded.GridView
+                                    else -> Icons.Rounded.Public
+                                }
+                                val labelText = when {
+                                    tab.isStartPage -> "Start page"
+                                    else -> tab.title.ifBlank { tab.host }
+                                }
+
                                 Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        .weight(1f)
+                                        .clickable {
+                                            haptics.tick()
+                                            if (onSelectTab != null) {
+                                                onSelectTab(tab.id, cardBounds)
+                                            } else {
+                                                viewModel.selectTab(tab.id)
+                                                onJumpToBrowse()
+                                            }
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = if (tab.isIncognito) Icons.Rounded.DarkMode else Icons.Rounded.Public,
-                                            contentDescription = null,
-                                            tint = if (active) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = tab.host,
-                                            fontSize = 11.5.sp,
-                                            color = colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(7.dp))
-                                                .clickable {
-                                                    haptics.tap()
-                                                    viewModel.closeTab(tab.id)
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Close tab",
-                                                tint = colorScheme.onSurfaceVariantSummary,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                    }
-
-                                    // Website preview thumbnail
+                                    // Safari-style full-bleed card: the website itself IS the card.
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(176.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(colorScheme.surface)
+                                            .aspectRatio(SafariTabCardAspect)
                                             .onGloballyPositioned { coords ->
                                                 val b = coords.boundsInRoot()
                                                 if (!b.isEmpty) {
@@ -247,33 +218,83 @@ fun TabsScreen(
                                                         right = b.right - rootLeft,
                                                         bottom = b.bottom - rootTop,
                                                     )
-                                                    thumbBounds = normalized
+                                                    cardBounds = normalized
                                                     onTabCardBounds(tab.id, normalized)
                                                 }
-                                            },
+                                            }
+                                            .graphicsLayer {
+                                                // Hide the resting card while its live tab is flying over it (no ghost double).
+                                                alpha = if (isFlying) {
+                                                    val p = flyingTabProgress().coerceIn(0f, 1f)
+                                                    if (p < 0.86f) 0f else ((p - 0.86f) / 0.14f).coerceIn(0f, 1f)
+                                                } else {
+                                                    1f
+                                                }
+                                            }
+                                            .clip(RoundedCornerShape(SafariTabCardCorner))
+                                            .background(colorScheme.surface)
+                                            .border(
+                                                width = if (active) 1.5.dp else 0.75.dp,
+                                                color = borderColor,
+                                                shape = RoundedCornerShape(SafariTabCardCorner),
+                                            ),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (preview != null) {
                                             Image(
                                                 bitmap = preview,
-                                                contentDescription = tab.title,
+                                                contentDescription = labelText,
                                                 contentScale = ContentScale.Crop,
                                                 alignment = Alignment.TopCenter,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         } else {
                                             Icon(
-                                                imageVector = if (tab.isIncognito) Icons.Rounded.DarkMode else Icons.Rounded.Public,
+                                                imageVector = labelIcon,
                                                 contentDescription = null,
                                                 tint = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
-                                                modifier = Modifier.size(38.dp),
+                                                modifier = Modifier.size(42.dp),
                                             )
                                         }
+
+                                        // Translucent circular close button overlaid in top-right corner
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp)
+                                                .graphicsLayer {
+                                                    alpha = if (isFlying) {
+                                                        val p = flyingTabProgress().coerceIn(0f, 1f)
+                                                        ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                                    } else {
+                                                        1f
+                                                    }
+                                                }
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isDark) Color.Black.copy(alpha = 0.55f)
+                                                    else Color.White.copy(alpha = 0.78f),
+                                                )
+                                                .clickable {
+                                                    haptics.tap()
+                                                    viewModel.closeTab(tab.id)
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Close tab",
+                                                tint = if (isDark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.78f),
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+
                                         if (tab.blockedCount > 0) {
                                             Row(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
-                                                    .padding(6.dp)
+                                                    .padding(8.dp)
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(Color.Black.copy(alpha = 0.65f))
                                                     .padding(horizontal = 6.dp, vertical = 3.dp),
@@ -296,24 +317,47 @@ fun TabsScreen(
                                         }
                                     }
 
-                                    Text(
-                                        text = tab.title.ifBlank { tab.host },
-                                        fontSize = 13.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    // Website icon + name displayed cleanly below the card (Safari-style)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp)
+                                            .graphicsLayer {
+                                                alpha = if (isFlying) {
+                                                    val p = flyingTabProgress().coerceIn(0f, 1f)
+                                                    ((p - 0.45f) / 0.50f).coerceIn(0f, 1f)
+                                                } else {
+                                                    1f
+                                                }
+                                            },
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = labelIcon,
+                                            contentDescription = null,
+                                            tint = if (active) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = labelText,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (active) colorScheme.onBackground else colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
-        }
         }
     }
 }
