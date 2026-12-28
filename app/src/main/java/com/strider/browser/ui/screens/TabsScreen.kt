@@ -80,6 +80,8 @@ fun TabsScreen(
     onJumpToBrowse: () -> Unit,
     onTabCardBounds: (tabId: String, bounds: Rect) -> Unit = { _, _ -> },
     onSelectTab: ((tabId: String, bounds: Rect?) -> Unit)? = null,
+    onNewTab: ((incognito: Boolean, buttonBounds: Rect?) -> Unit)? = null,
+    onCloseAllTabs: ((freshTabId: String) -> Unit)? = null,
     flyingTabId: String? = null,
     flyingTabProgress: () -> Float = { 1f },
     listState: LazyListState = rememberLazyListState(),
@@ -111,8 +113,12 @@ fun TabsScreen(
                 actions = {
                     GlassIconButton(onClick = {
                         haptics.confirm()
-                        viewModel.closeAllTabs()
-                        onJumpToBrowse()
+                        val freshId = viewModel.closeAllTabs()
+                        if (onCloseAllTabs != null) {
+                            onCloseAllTabs(freshId)
+                        } else {
+                            onJumpToBrowse()
+                        }
                     }) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteSweep,
@@ -143,6 +149,8 @@ fun TabsScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 item(key = "tabs_actions") {
+                    val newTabBoundsRef = remember { arrayOfNulls<Rect>(1) }
+                    val privateTabBoundsRef = remember { arrayOfNulls<Rect>(1) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -151,20 +159,52 @@ fun TabsScreen(
                             text = "New tab",
                             onClick = {
                                 haptics.tap()
-                                viewModel.newTab(incognito = false)
-                                onJumpToBrowse()
+                                if (onNewTab != null) {
+                                    onNewTab(false, newTabBoundsRef[0])
+                                } else {
+                                    viewModel.newTab(incognito = false)
+                                    onJumpToBrowse()
+                                }
                             },
                             colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    val b = coords.boundsInRoot()
+                                    if (!b.isEmpty) {
+                                        newTabBoundsRef[0] = Rect(
+                                            left = b.left - rootOrigin[0],
+                                            top = b.top - rootOrigin[1],
+                                            right = b.right - rootOrigin[0],
+                                            bottom = b.bottom - rootOrigin[1],
+                                        )
+                                    }
+                                },
                         )
                         TextButton(
                             text = "Private tab",
                             onClick = {
                                 haptics.tap()
-                                viewModel.newTab(incognito = true)
-                                onJumpToBrowse()
+                                if (onNewTab != null) {
+                                    onNewTab(true, privateTabBoundsRef[0])
+                                } else {
+                                    viewModel.newTab(incognito = true)
+                                    onJumpToBrowse()
+                                }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    val b = coords.boundsInRoot()
+                                    if (!b.isEmpty) {
+                                        privateTabBoundsRef[0] = Rect(
+                                            left = b.left - rootOrigin[0],
+                                            top = b.top - rootOrigin[1],
+                                            right = b.right - rootOrigin[0],
+                                            bottom = b.bottom - rootOrigin[1],
+                                        )
+                                    }
+                                },
                         )
                     }
                 }

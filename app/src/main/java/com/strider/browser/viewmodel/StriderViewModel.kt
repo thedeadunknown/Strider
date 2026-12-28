@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -113,8 +114,22 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun getTabPreview(tabId: String): ImageBitmap? = tabPreviews[tabId]
 
+    fun getStartPagePreview(): ImageBitmap? {
+        uiState.tabs.forEach { tab ->
+            if (tab.isStartPage && !tab.isIncognito) {
+                tabPreviews[tab.id]?.let { return it }
+            }
+        }
+        return null
+    }
+
     fun setTabPreview(tabId: String, bitmap: ImageBitmap) {
-        tabPreviews[tabId] = bitmap
+        val safeCopy = runCatching {
+            val src = bitmap.asAndroidBitmap()
+            val copy = src.copy(Bitmap.Config.ARGB_8888, false)
+            copy?.asImageBitmap()
+        }.getOrNull()
+        tabPreviews[tabId] = safeCopy ?: bitmap
         previewVersion++
     }
 
@@ -189,6 +204,10 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         val w = wv.width
         val h = wv.height
         if (w <= 0 || h <= 0) return
+        // Never overwrite a good preview while a tab is still loading / blank black.
+        if (!force && tab.isLoading && tab.progress < 90 && tabPreviews.containsKey(tabId)) {
+            return
+        }
         val captureKey = "${wv.url.orEmpty()}:${wv.scrollY}"
         if (!force && tabPreviews.containsKey(tabId) && lastPreviewKeys[tabId] == captureKey) {
             return
@@ -204,6 +223,11 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             canvas.scale(scale, scale)
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
+            // Guard against blank/unpainted Chromium frames overwriting a valid cached thumbnail.
+            if (!force && tabPreviews.containsKey(tabId) && isSolidColorBitmap(bmp, bg)) {
+                bmp.recycle()
+                return
+            }
             tabPreviews[tabId] = bmp.asImageBitmap()
             lastPreviewKeys[tabId] = captureKey
             previewVersion++
@@ -217,6 +241,17 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun isSolidColorBitmap(bmp: Bitmap, expectedBg: Int): Boolean {
+        val xs = intArrayOf(bmp.width / 4, bmp.width / 2, (bmp.width * 3) / 4)
+        val ys = intArrayOf(bmp.height / 5, bmp.height / 2, (bmp.height * 4) / 5)
+        for (x in xs) {
+            for (y in ys) {
+                if (bmp.getPixel(x, y) != expectedBg) return false
+            }
+        }
+        return true
     }
 
     private fun deletePreviewFile(tabId: String) {
@@ -485,7 +520,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         persistTabsIfEnabled()
     }
 
-    fun closeAllTabs() {
+    fun closeAllTabs(): String {
         clearAllPreviewFiles()
         webViews.values.forEach { it.destroy() }
         webViews.clear()
@@ -497,6 +532,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             findState = FindState(),
         )
         persistTabsIfEnabled()
+        return fresh.id
     }
 
     fun updateTab(tabId: String, transform: (TabState) -> TabState) {

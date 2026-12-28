@@ -500,22 +500,23 @@ private fun StriderRoot(
         }
     }
 
-    val openTabWithZoom: (String, Rect?) -> Unit = { tabId, bounds ->
+    val openTabWithZoom: (String, Rect?, ImageBitmap?, Boolean?) -> Unit = { tabId, bounds, previewOverride, isStartPageOverride ->
         if (tabsOpen || tabsProgress.value > 0.001f) {
             lastVisibleTabIds = tabsListState.layoutInfo.visibleItemsInfo
                 .flatMap { it.key.toString().split("|") }
                 .filter { it.isNotBlank() && it != "tabs_actions" }
                 .toSet()
         }
-        val targetTab = state.tabs.firstOrNull { it.id == tabId }
+        val targetTab = viewModel.uiState.tabs.firstOrNull { it.id == tabId }
         val resolvedBounds = bounds?.takeIf { !it.isEmpty }
             ?: tabCardBoundsMap[tabId]
             ?: estimateTabCardBounds(tabId)
         tabCardBoundsMap[tabId] = resolvedBounds
         activeZoomBounds = resolvedBounds
-        flyingIsStartPage = targetTab?.isStartPage == true
+        val resolvedIsStartPage = isStartPageOverride ?: (targetTab?.isStartPage == true)
+        flyingIsStartPage = resolvedIsStartPage
         flyingIsIncognito = targetTab?.isIncognito == true
-        flyingSnapshot = viewModel.getTabPreview(tabId)
+        flyingSnapshot = previewOverride ?: viewModel.getTabPreview(tabId)
         flyingRevealFade = false
         flyingTabId = tabId
         // Select tab immediately so WebView stays warm / renders behind the flying card during the entire zoom!
@@ -532,7 +533,7 @@ private fun StriderRoot(
                 )
                 // Remove TabsScreen + dim scrim immediately at p=0 so the flying card reveals the bright live WebView directly.
                 tabsLayerVisible = false
-                if (targetTab?.isStartPage == true) {
+                if (resolvedIsStartPage) {
                     withFrameNanos { }
                     isZoomAnimating = false
                     flyingTabId = null
@@ -573,9 +574,26 @@ private fun StriderRoot(
         }
     }
 
+    val openNewTabWithZoom: (Boolean, Rect?) -> Unit = { incognito, buttonBounds ->
+        val startSnap = if (!incognito) viewModel.getStartPagePreview() else null
+        val newTabId = viewModel.newTab(incognito = incognito)
+        val dm = context.resources.displayMetrics
+        val fullW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+        val fallbackBtn = with(density) {
+            val top = statusInset.toPx() + 92.dp.toPx()
+            val h = 48.dp.toPx()
+            val left = if (incognito) fullW * 0.52f else 12.dp.toPx()
+            val right = if (incognito) fullW - 12.dp.toPx() else fullW * 0.48f
+            Rect(left = left, top = top, right = right, bottom = top + h)
+        }
+        val originBounds = buttonBounds?.takeIf { !it.isEmpty } ?: fallbackBtn
+        flyingIsIncognito = incognito
+        openTabWithZoom(newTabId, originBounds, startSnap, true)
+    }
+
     // Modal & tabs BackHandlers (strictly mutually exclusive with PredictiveBackScreen hosts below).
     BackHandler(enabled = tabsOpen && !anySubpageOpen && !modalOverlayOpen) {
-        openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
+        openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
     }
     BackHandler(enabled = modalOverlayOpen) {
         when {
@@ -1009,13 +1027,15 @@ private fun StriderRoot(
                     state = state,
                     viewModel = viewModel,
                     bottomPadding = navBarInset + 92.dp,
-                    onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId]) },
+                    onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null) },
                     onTabCardBounds = { id, rect ->
                         if (tabsProgress.value >= 0.995f) {
                             tabCardBoundsMap[id] = rect
                         }
                     },
-                    onSelectTab = { id, rect -> openTabWithZoom(id, rect) },
+                    onSelectTab = { id, rect -> openTabWithZoom(id, rect, null, null) },
+                    onNewTab = { incognito, buttonBounds -> openNewTabWithZoom(incognito, buttonBounds) },
+                    onCloseAllTabs = { freshId -> openTabWithZoom(freshId, null, viewModel.getStartPagePreview(), true) },
                     flyingTabId = if (isZoomAnimating) flyingTabId else null,
                     flyingTabProgress = { tabsProgress.value },
                     listState = tabsListState,
@@ -1354,7 +1374,7 @@ private fun StriderRoot(
                         if (idx == 1 && !tabsOpen) {
                             openTabsWithZoom()
                         } else if (idx == 0 && tabsOpen) {
-                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
+                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
                         }
                     },
                     backdrop = navGlassBackdrop,
@@ -1377,7 +1397,7 @@ private fun StriderRoot(
                                 if (idx == 1 && !tabsOpen) {
                                     openTabsWithZoom()
                                 } else if (idx == 0 && tabsOpen) {
-                                    openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
+                                    openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
                                 }
                             },
                         ) {
@@ -1458,7 +1478,7 @@ private fun StriderRoot(
                         libraryOpen = false
                         viewModel.navigate(url)
                         if (tabsOpen) {
-                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId])
+                            openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null)
                         }
                     },
                 )
