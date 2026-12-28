@@ -640,7 +640,7 @@ private fun StriderRoot(
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
-    val bottomChromePad = navBarInset + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 124.dp else 68.dp
+    val bottomChromePad = navBarInset + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 138.dp else 82.dp
     val barsVisible = !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
     val overlayActive = state.menuSheetOpen || state.addressEditorOpen
     val depthProgress by animateFloatAsState(
@@ -1026,7 +1026,7 @@ private fun StriderRoot(
                 TabsScreen(
                     state = state,
                     viewModel = viewModel,
-                    bottomPadding = navBarInset + 68.dp,
+                    bottomPadding = navBarInset + 82.dp,
                     onJumpToBrowse = { openTabWithZoom(state.activeTabId, tabCardBoundsMap[state.activeTabId], null, null) },
                     onTabCardBounds = { id, rect ->
                         if (tabsProgress.value >= 0.995f) {
@@ -1200,7 +1200,7 @@ private fun StriderRoot(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 120.dp else 64.dp),
+                .padding(bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM) 134.dp else 78.dp),
         ) {
             FindInPageBar(state = state, viewModel = viewModel)
         }
@@ -1213,7 +1213,7 @@ private fun StriderRoot(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, bottom = 64.dp),
+                .padding(start = 18.dp, end = 18.dp, bottom = 76.dp),
         ) {
             FloatingAddressPill(
                 tab = state.activeTab,
@@ -1405,11 +1405,11 @@ private fun StriderRoot(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = tint,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                             Text(
                                 text = tab.label,
-                                fontSize = 10.5.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                                 color = tint,
                                 maxLines = 1,
@@ -1498,7 +1498,7 @@ private fun StriderRoot(
                     .padding(
                         start = 18.dp,
                         end = 18.dp,
-                        bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 120.dp else 64.dp,
+                        bottom = if (showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && barsVisible) 134.dp else 78.dp,
                     )
                     .fillMaxWidth()
                     .height(targetPopupHeight)
@@ -1752,9 +1752,9 @@ private fun FloatingCircleActionButton(
         blurEnabled = blurEnabled,
         blurIntensity = blurIntensity,
         liquidGlassEnabled = liquidGlassEnabled,
-        height = 54.dp,
+        height = 64.dp,
         modifier = Modifier
-            .size(54.dp)
+            .size(64.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
     ) {
@@ -1774,7 +1774,7 @@ private fun FloatingCircleActionButton(
                     imageVector = targetIcon,
                     contentDescription = contentDescription,
                     tint = tint,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }

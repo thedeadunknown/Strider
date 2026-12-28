@@ -157,7 +157,7 @@ fun LiquidBottomTabs(
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 64f / 46f,
+                pressedScale = 78f / 56f,
                 onDragStarted = {
                     isDragging = true
                     lastDragHapticIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
@@ -282,7 +282,7 @@ fun LiquidBottomTabs(
                     .graphicsLayer { translationX = panelOffset }
                     .then(outerSurfaceModifier)
                     .then(if (liquidGlassEnabled) interactiveHighlight.modifier else Modifier)
-                    .height(54f.dp)
+                    .height(64f.dp)
                     .fillMaxWidth()
                     .padding(4f.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +320,7 @@ fun LiquidBottomTabs(
                             onDrawSurface = { drawRect(containerColor) },
                         )
                         .then(if (liquidGlassEnabled) interactiveHighlight.modifier else Modifier)
-                        .height(46f.dp)
+                        .height(56f.dp)
                         .fillMaxWidth()
                         .padding(horizontal = 4f.dp)
                         .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
@@ -391,7 +391,7 @@ fun LiquidBottomTabs(
                             }
                         },
                     )
-                    .height(46f.dp)
+                    .height(56f.dp)
                     .fillMaxWidth(1f / tabsCount),
             )
         } else {
@@ -400,7 +400,7 @@ fun LiquidBottomTabs(
                 Modifier
                     .graphicsLayer { translationX = panelOffset }
                     .then(outerSurfaceModifier)
-                    .height(54f.dp)
+                    .height(64f.dp)
                     .fillMaxWidth(),
             )
 
@@ -428,7 +428,7 @@ fun LiquidBottomTabs(
                         if (isLightTheme) Color.White.copy(0.6f) else Color.White.copy(0.22f),
                         CircleShape,
                     )
-                    .height(46f.dp)
+                    .height(56f.dp)
                     .fillMaxWidth(1f / tabsCount),
             )
 
@@ -436,7 +436,7 @@ fun LiquidBottomTabs(
                 Modifier
                     .graphicsLayer { translationX = panelOffset }
                     .then(if (liquidGlassEnabled) interactiveHighlight.modifier else Modifier)
-                    .height(54f.dp)
+                    .height(64f.dp)
                     .fillMaxWidth()
                     .padding(4f.dp),
                 verticalAlignment = Alignment.CenterVertically,
