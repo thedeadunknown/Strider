@@ -654,13 +654,12 @@ private fun StriderRoot(
         !state.addressEditorOpen &&
         !state.menuSheetOpen
     val barsCollapsed = canCollapseBottomBars && state.barsHiddenByScroll
-    // Critically damped soft spring matching LastWave-Native ChromeCollapse.kt (no overshoot, smooth velocity interrupt)
+    // Crisp, clearly readable 3-stage collapse (Back -> Home|Tabs -> Menu + pill drop).
     val collapseProgress by animateFloatAsState(
         targetValue = if (barsCollapsed) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.90f,
-            stiffness = 220f,
-            visibilityThreshold = 0.001f,
+        animationSpec = tween(
+            durationMillis = if (barsCollapsed) 420 else 380,
+            easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
         ),
         label = "scrollCollapse",
     )
@@ -1240,10 +1239,9 @@ private fun StriderRoot(
         }
 
         // Bottom-position floating address pill when browsing a site:
-        // smoothly glides down (GPU translationY) & narrows left of the 48dp Menu circle using smoothStep;
-        // fully hides when autoHideBars is enabled in Settings.
+        // Stage 3: glides down via pure GPU translationY & narrows beside the 48dp Menu circle as Home|Tabs tucks in.
         val cpRaw = collapseProgress.coerceIn(0f, 1f)
-        val pillSlide = smoothStep((cpRaw - 0.10f) / 0.90f)
+        val pillSlide = smoothStep((cpRaw - 0.38f) / 0.62f)
         AnimatedVisibility(
             visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && !state.addressEditorOpen && (!s.autoHideBars || barsVisible),
             enter = slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
@@ -1414,10 +1412,15 @@ private fun StriderRoot(
             val accentColor = colorScheme.primary
             val useLens = s.floatingBottomBar && s.liquidGlassEnabled
             val cp = collapseProgress.coerceIn(0f, 1f)
-            val controlsCollapse = smoothStep(cp / 0.56f)
-            val controlsFade = 1f - smoothStep(cp / 0.44f)
-            val menuShrink = smoothStep(cp)
-            val showExpandedControls = cp < 0.50f
+            // Stage 1 (0.00 -> 0.42): Search/Back glides right & shrinks inside Home | Tabs.
+            val backTuck = smoothStep(cp / 0.42f)
+            val backAlpha = 1f - smoothStep((cp - 0.16f) / 0.26f)
+            // Stage 2 (0.28 -> 0.76): Home | Tabs glides right & shrinks inside Menu.
+            val tabsTuck = smoothStep((cp - 0.28f) / 0.48f)
+            val tabsAlpha = 1f - smoothStep((cp - 0.50f) / 0.26f)
+            // Stage 3 (0.45 -> 1.00): Menu smoothly scales down 64dp -> 48dp to match the address pill.
+            val menuShrink = smoothStep((cp - 0.45f) / 0.55f)
+            val showExpandedControls = cp < 0.88f
 
             Row(
                 modifier = Modifier
@@ -1428,17 +1431,17 @@ private fun StriderRoot(
             ) {
                 if (showExpandedControls) {
                     // Left morphing pill: [ Search/Back ] on Home/Web  <->  [ + | Delete ] on Tabs
-                    // Stage 1: glides smoothly right & shrinks into the Menu button before fading out.
+                    // Stage 1: glides right & tucks behind/inside [ Home | Tabs ].
                     val addTabBtnBoundsRef = remember { arrayOfNulls<Rect>(1) }
                     Box(
                         modifier = Modifier.graphicsLayer {
-                            if (controlsCollapse > 0.001f) {
+                            if (backTuck > 0.001f) {
                                 transformOrigin = TransformOrigin(1f, 0.5f)
-                                translationX = size.width * 3.4f * controlsCollapse
-                                val sc = 1f - 0.55f * controlsCollapse
+                                translationX = 88.dp.toPx() * backTuck
+                                val sc = 1f - 0.55f * backTuck
                                 scaleX = sc
                                 scaleY = sc
-                                alpha = controlsFade
+                                alpha = backAlpha
                             }
                         },
                     ) {
@@ -1479,7 +1482,7 @@ private fun StriderRoot(
                     }
 
                     // Middle capsule pill: Home | Tabs ONLY
-                    // Stage 1: shrinks & slides right into the Menu circle as one fluid motion.
+                    // Stage 2: glides right & shrinks cleanly behind/inside the [ Menu ] circle.
                     LiquidBottomTabs(
                         selectedTabIndex = { if (tabsOpen) 1 else 0 },
                         onTabSelected = { idx ->
@@ -1501,13 +1504,12 @@ private fun StriderRoot(
                         modifier = Modifier
                             .weight(1f)
                             .graphicsLayer {
-                                if (controlsCollapse > 0.001f) {
+                                if (tabsTuck > 0.001f) {
                                     transformOrigin = TransformOrigin(1f, 0.5f)
-                                    translationX = 76.dp.toPx() * controlsCollapse
-                                    val sc = 1f - 0.55f * controlsCollapse
-                                    scaleX = sc
-                                    scaleY = sc
-                                    alpha = controlsFade
+                                    translationX = 76.dp.toPx() * tabsTuck
+                                    scaleX = 1f - 0.78f * tabsTuck
+                                    scaleY = 1f - 0.28f * tabsTuck
+                                    alpha = tabsAlpha
                                 }
                             },
                     ) {
