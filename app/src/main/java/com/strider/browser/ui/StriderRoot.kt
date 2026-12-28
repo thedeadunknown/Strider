@@ -266,23 +266,26 @@ private fun StriderRoot(
     val webBackProgress = remember { Animatable(0f) }
     var webBackAnimating by remember { mutableStateOf(false) }
     // Keeps the previous page snapshot visible across Chromium's async goBack() frames so
-    // the departing page never flashes back for 1–2 frames after releasing a back gesture.
+    // the departing page never flashes back after releasing a back gesture.
     var webHoldSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var webHoldTargetUrl by remember { mutableStateOf<String?>(null) }
+    var webHoldSetAtMs by remember { mutableStateOf(0L) }
 
     LaunchedEffect(webHoldSnapshot) {
         if (webHoldSnapshot != null) {
-            kotlinx.coroutines.delay(550L)
+            kotlinx.coroutines.delay(650L)
             webHoldSnapshot = null
+            webHoldTargetUrl = null
         }
     }
 
     val performGoBackWithHold: () -> Unit = {
-        val snap = if (viewModel.activeWebView()?.canGoBack() == true) {
-            viewModel.getPreviousPageSnapshot(state.activeTabId)
-        } else {
-            null
-        }
+        val canBack = viewModel.activeWebView()?.canGoBack() == true
+        val targetUrl = if (canBack) viewModel.getPreviousPageUrl(state.activeTabId) else null
+        val snap = if (canBack) viewModel.getPreviousPageSnapshot(state.activeTabId) else null
         if (snap != null) {
+            webHoldTargetUrl = targetUrl
+            webHoldSetAtMs = System.currentTimeMillis()
             webHoldSnapshot = snap
         }
         viewModel.goBack()
@@ -687,12 +690,36 @@ private fun StriderRoot(
                                 onSslError = { host, handler ->
                                     pendingSsl = PendingSslError(host, handler)
                                 },
-                                onPageVisualReady = {
+                                onPageVisualReady = { wv, readyUrl ->
+                                    val expected = webHoldTargetUrl
                                     if (webHoldSnapshot != null) {
-                                        scope.launch {
-                                            withFrameNanos { }
-                                            withFrameNanos { }
-                                            webHoldSnapshot = null
+                                        val urlMatches = expected == null ||
+                                            readyUrl.isNullOrBlank() ||
+                                            readyUrl.substringBefore('#') == expected.substringBefore('#')
+                                        if (urlMatches) {
+                                            val clearHold = {
+                                                scope.launch {
+                                                    val elapsed = System.currentTimeMillis() - webHoldSetAtMs
+                                                    val minWait = (180L - elapsed).coerceAtLeast(0L)
+                                                    if (minWait > 0L) kotlinx.coroutines.delay(minWait)
+                                                    withFrameNanos { }
+                                                    withFrameNanos { }
+                                                    webHoldSnapshot = null
+                                                    webHoldTargetUrl = null
+                                                }
+                                            }
+                                            if (wv != null) {
+                                                wv.postVisualStateCallback(
+                                                    System.nanoTime(),
+                                                    object : WebView.VisualStateCallback() {
+                                                        override fun onComplete(requestId: Long) {
+                                                            clearHold()
+                                                        }
+                                                    },
+                                                )
+                                            } else {
+                                                clearHold()
+                                            }
                                         }
                                     }
                                 },
@@ -1801,7 +1828,7 @@ private fun BrowserWebView(
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onHideCustomView: () -> Unit,
     onSslError: (String, SslErrorHandler) -> Unit,
-    onPageVisualReady: () -> Unit,
+    onPageVisualReady: (WebView?, String?) -> Unit,
 ) {
     val context = LocalContext.current
     AndroidView(
@@ -1944,7 +1971,7 @@ private fun BrowserWebView(
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
                             super.onPageCommitVisible(view, url)
-                            onPageVisualReady()
+                            onPageVisualReady(view, url)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -1961,7 +1988,7 @@ private fun BrowserWebView(
                                 )
                             }
                             viewModel.recordHistory(tab.id, title, u)
-                            onPageVisualReady()
+                            onPageVisualReady(view, u)
                             view?.let { viewModel.injectScriptsAndStyles(it, u) }
                             view?.postDelayed({
                                 viewModel.captureTabPreview(tab.id)
