@@ -49,7 +49,6 @@ import com.strider.browser.BuildConfig
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.SearchEngine
 import com.strider.browser.model.UserAgentPreset
-import com.strider.browser.ui.components.LocalPageBackdrop
 import com.strider.browser.ui.components.NoticeCard
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
@@ -191,7 +190,7 @@ fun SettingsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     val engineIdx = SearchEngine.entries.indexOf(s.searchEngine).coerceAtLeast(0)
                     GlassDropdownPreference(
-                        backdrop = LocalPageBackdrop.current,
+                        backdrop = backdrop,
                         title = "Search engine",
                         summary = s.searchEngine.label,
                         items = SearchEngine.entries.map { it.label },
@@ -383,7 +382,7 @@ fun SettingsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     val uaIdx = UserAgentPreset.entries.indexOf(s.userAgentPreset).coerceAtLeast(0)
                     GlassDropdownPreference(
-                        backdrop = LocalPageBackdrop.current,
+                        backdrop = backdrop,
                         title = "User agent",
                         summary = s.userAgentPreset.label,
                         items = UserAgentPreset.entries.map { it.label },

@@ -39,7 +39,6 @@ import com.strider.browser.model.BrowserSettings
 import com.strider.browser.model.KeyColorOptions
 import com.strider.browser.model.ThemeMode
 import com.strider.browser.model.ToolbarPosition
-import com.strider.browser.ui.components.LocalPageBackdrop
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
@@ -188,7 +187,7 @@ fun ThemeScreen(
                         AnimatedVisibility(visible = settings.monetEnabled) {
                             val selectedIdx = KeyColorOptions.indexOfFirst { it.argb == settings.keyColor }.coerceAtLeast(0)
                             GlassDropdownPreference(
-                                backdrop = LocalPageBackdrop.current,
+                                backdrop = backdrop,
                                 title = "Key color",
                                 items = KeyColorOptions.map { it.name },
                                 selectedIndex = selectedIdx,
@@ -257,7 +256,7 @@ fun ThemeScreen(
                     ThemeSettingsGroup(title = "Navigation") {
                         val barStyles = listOf("Default (Glass)", "Liquid")
                         GlassDropdownPreference(
-                            backdrop = LocalPageBackdrop.current,
+                            backdrop = backdrop,
                             title = "Bottom bar style",
                             summary = "Switch between KernelSU Glass bar and draggable Liquid pill.",
                             items = barStyles,
@@ -280,7 +279,7 @@ fun ThemeScreen(
                         }
                         val posIdx = ToolbarPosition.entries.indexOf(settings.toolbarPosition).coerceAtLeast(0)
                         GlassDropdownPreference(
-                            backdrop = LocalPageBackdrop.current,
+                            backdrop = backdrop,
                             title = "Address bar position",
                             summary = "Float the search pill at the bottom or top.",
                             items = ToolbarPosition.entries.map { it.label },
