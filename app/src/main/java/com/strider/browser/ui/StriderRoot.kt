@@ -1199,9 +1199,10 @@ private fun StriderRoot(
         // Close pageSceneBackdrop wrapper before FloatingAddressPill & progressive status bar overlays
         }
 
-        // Smooth progressive blurred status bar scrim over edge-to-edge websites (matches Settings top bar fade)
+        // Smooth progressive blurred status bar scrim over edge-to-edge websites (scales live with Blur Intensity slider)
         if (showAddressPillOnBrowse && !tabsOpen) {
-            val statusFadeHeight = statusInset + 24.dp
+            val statusFadeHeight = statusInset + 28.dp
+            val statusBlurDp = (s.blurIntensity * 2.5f + 16f).coerceIn(20f, 56f)
             val useLiveStatusBlur = s.blurEnabled && !isZoomAnimating
             val blurMod = if (useLiveStatusBlur) {
                 Modifier.drawBackdrop(
@@ -1209,13 +1210,13 @@ private fun StriderRoot(
                     shape = { RectangleShape },
                     effects = {
                         vibrancy()
-                        blur(14.dp.toPx())
+                        blur(statusBlurDp.dp.toPx())
                     },
                     onDrawSurface = {
                         drawRect(
                             Brush.verticalGradient(
-                                0f to surfaceColor.copy(alpha = if (isDark) 0.56f else 0.62f),
-                                0.55f to surfaceColor.copy(alpha = if (isDark) 0.24f else 0.28f),
+                                0f to surfaceColor.copy(alpha = if (isDark) 0.72f else 0.76f),
+                                0.62f to surfaceColor.copy(alpha = if (isDark) 0.36f else 0.40f),
                                 1f to Color.Transparent,
                             ),
                         )
@@ -1224,8 +1225,8 @@ private fun StriderRoot(
             } else {
                 Modifier.background(
                     Brush.verticalGradient(
-                        0f to surfaceColor.copy(alpha = if (isDark) 0.80f else 0.84f),
-                        0.55f to surfaceColor.copy(alpha = if (isDark) 0.36f else 0.40f),
+                        0f to surfaceColor.copy(alpha = if (isDark) 0.86f else 0.90f),
+                        0.62f to surfaceColor.copy(alpha = if (isDark) 0.44f else 0.48f),
                         1f to Color.Transparent,
                     ),
                 )
@@ -1241,8 +1242,8 @@ private fun StriderRoot(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to Color.Black,
-                                0.48f to Color.Black.copy(alpha = 0.82f),
-                                0.78f to Color.Black.copy(alpha = 0.30f),
+                                0.60f to Color.Black.copy(alpha = 0.92f),
+                                0.84f to Color.Black.copy(alpha = 0.36f),
                                 1f to Color.Transparent,
                             ),
                             blendMode = BlendMode.DstIn,
