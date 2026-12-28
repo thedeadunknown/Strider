@@ -105,6 +105,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -1004,6 +1005,8 @@ private fun StriderRoot(
             val statusInsetPx = with(density) { statusInset.toPx() }
             val startTopPx = if (flyingIsStartPage) 0f else statusInsetPx
             val cardCornerPx = with(density) { SafariTabCardCorner.toPx() }
+            val ringStrokeBasePx = with(density) { 2.dp.toPx() }
+            val activeRingColor = colorScheme.primary.copy(alpha = 0.90f)
             val snap = flyingSnapshot
             Box(
                 modifier = Modifier
@@ -1030,7 +1033,51 @@ private fun StriderRoot(
                         shadowElevation = 36f * pTabs
                         alpha = if (flyingRevealFade) flyingAlpha else 1f
                     }
-                    .background(surfaceColor),
+                    .background(surfaceColor)
+                    .drawWithContent {
+                        drawContent()
+                        // Smoothly animate the active selection ring appearing on minimize and dissolving on maximize.
+                        val ringT = ((pTabs - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                        val smoothRing = ringT * ringT * (3f - 2f * ringT)
+                        if (smoothRing > 0.01f) {
+                            val fullW = size.width.coerceAtLeast(1f)
+                            val fullH = size.height.coerceAtLeast(1f)
+                            val startH = (fullH - startTopPx).coerceAtLeast(1f)
+                            val t = if (!activeZoomBounds.isEmpty) activeZoomBounds else estimateTabCardBounds(currentFlyingId)
+                            val targetScale = (t.width / fullW).coerceIn(0.12f, 1f)
+                            val scale = (1f + (targetScale - 1f) * pTabs).coerceAtLeast(0.01f)
+                            val targetClipH = (t.height / targetScale).coerceIn(1f, startH)
+                            val clipH = (startH + (targetClipH - startH) * pTabs).coerceAtMost(fullH)
+                            val layerCornerPx = (cardCornerPx * pTabs) / scale
+                            val strokePx = (ringStrokeBasePx * (0.4f + 0.6f * smoothRing)) / scale
+                            val halfStroke = strokePx / 2f
+                            // Subtle outer halo glow while the ring materializes/dissolves
+                            val haloAlpha = (smoothRing * 0.28f * (1f - 0.45f * ringT)).coerceIn(0f, 1f)
+                            if (haloAlpha > 0.01f) {
+                                val haloPx = (5.dp.toPx() * smoothRing) / scale
+                                drawRoundRect(
+                                    color = activeRingColor.copy(alpha = haloAlpha),
+                                    topLeft = Offset(haloPx / 2f, haloPx / 2f),
+                                    size = Size((fullW - haloPx).coerceAtLeast(1f), (clipH - haloPx).coerceAtLeast(1f)),
+                                    cornerRadius = CornerRadius(
+                                        (layerCornerPx - haloPx / 2f).coerceAtLeast(0f),
+                                        (layerCornerPx - haloPx / 2f).coerceAtLeast(0f),
+                                    ),
+                                    style = Stroke(width = haloPx),
+                                )
+                            }
+                            drawRoundRect(
+                                color = activeRingColor.copy(alpha = activeRingColor.alpha * smoothRing),
+                                topLeft = Offset(halfStroke, halfStroke),
+                                size = Size((fullW - strokePx).coerceAtLeast(1f), (clipH - strokePx).coerceAtLeast(1f)),
+                                cornerRadius = CornerRadius(
+                                    (layerCornerPx - halfStroke).coerceAtLeast(0f),
+                                    (layerCornerPx - halfStroke).coerceAtLeast(0f),
+                                ),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 if (snap != null) {

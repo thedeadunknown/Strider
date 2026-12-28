@@ -334,14 +334,14 @@ fun TabsScreen(
                                             }
                                         }
 
-                                        // Smoothly animated active/inactive border ring (fades in gently on land)
+                                        // Smoothly animated active/inactive border ring (FlyingTabCard owns the ring while flying)
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .graphicsLayer {
                                                     alpha = if (isFlying) {
                                                         val p = flyingTabProgress().coerceIn(0f, 1f)
-                                                        ((p - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                                                        if (p < 0.96f) 0f else ((p - 0.96f) / 0.04f).coerceIn(0f, 1f)
                                                     } else {
                                                         1f
                                                     }
