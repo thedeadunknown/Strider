@@ -112,11 +112,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -879,9 +881,7 @@ private fun StriderRoot(
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             alignment = Alignment.TopCenter,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(top = statusInset),
+                                            modifier = Modifier.fillMaxSize(),
                                         )
                                         Box(
                                             modifier = Modifier
@@ -960,7 +960,6 @@ private fun StriderRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = statusInset)
                                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                                     .then(if (webMiuixBackdrop != null && recordMenuBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                             ) {
@@ -1036,9 +1035,7 @@ private fun StriderRoot(
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = statusInset),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
@@ -1117,7 +1114,7 @@ private fun StriderRoot(
         val currentFlyingId = flyingTabId
         if (currentFlyingId != null) {
             val statusInsetPx = with(density) { statusInset.toPx() }
-            val startTopPx = if (flyingIsStartPage) 0f else statusInsetPx
+            val startTopPx = 0f
             val cardCornerPx = with(density) { SafariTabCardCorner.toPx() }
             val ringStrokeBasePx = with(density) { 2.dp.toPx() }
             val activeRingColor = colorScheme.primary.copy(alpha = 0.90f)
@@ -1199,7 +1196,60 @@ private fun StriderRoot(
                 }
             }
         }
-        // Close pageSceneBackdrop wrapper before FloatingAddressPill overlays
+        // Close pageSceneBackdrop wrapper before FloatingAddressPill & progressive status bar overlays
+        }
+
+        // Smooth progressive blurred status bar scrim over edge-to-edge websites (matches Settings top bar fade)
+        if (showAddressPillOnBrowse && !tabsOpen) {
+            val statusFadeHeight = statusInset + 24.dp
+            val useLiveStatusBlur = s.blurEnabled && !isZoomAnimating
+            val blurMod = if (useLiveStatusBlur) {
+                Modifier.drawBackdrop(
+                    backdrop = pageSceneBackdrop,
+                    shape = { RectangleShape },
+                    effects = {
+                        vibrancy()
+                        blur(14.dp.toPx())
+                    },
+                    onDrawSurface = {
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to surfaceColor.copy(alpha = if (isDark) 0.56f else 0.62f),
+                                0.55f to surfaceColor.copy(alpha = if (isDark) 0.24f else 0.28f),
+                                1f to Color.Transparent,
+                            ),
+                        )
+                    },
+                )
+            } else {
+                Modifier.background(
+                    Brush.verticalGradient(
+                        0f to surfaceColor.copy(alpha = if (isDark) 0.80f else 0.84f),
+                        0.55f to surfaceColor.copy(alpha = if (isDark) 0.36f else 0.40f),
+                        1f to Color.Transparent,
+                    ),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(statusFadeHeight)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Black,
+                                0.48f to Color.Black.copy(alpha = 0.82f),
+                                0.78f to Color.Black.copy(alpha = 0.30f),
+                                1f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                    .then(blurMod),
+            )
         }
 
         // Top-position floating address pill when browsing a site
@@ -2044,7 +2094,7 @@ private fun MorphingLeftActionPill(
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedContent(
-                        targetState = if (showBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Search,
+                        targetState = if (showBack) Icons.Rounded.ArrowBackIosNew else Icons.Rounded.Search,
                         transitionSpec = {
                             (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.72f)) togetherWith
                                 (fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.72f))
@@ -2055,7 +2105,7 @@ private fun MorphingLeftActionPill(
                             imageVector = targetIcon,
                             contentDescription = if (showBack) "Back" else "Search",
                             tint = tint,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(if (targetIcon == Icons.Rounded.ArrowBackIosNew) 21.dp else 24.dp),
                         )
                     }
                 }
