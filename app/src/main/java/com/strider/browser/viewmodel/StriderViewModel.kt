@@ -67,6 +67,16 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     var adBlockUpdating by mutableStateOf(false)
         private set
 
+    data class ClosedTabRecord(
+        val tab: TabState,
+        val index: Int,
+        val preview: ImageBitmap?,
+        val replacementTabId: String? = null,
+    )
+
+    var recentlyClosedTab by mutableStateOf<ClosedTabRecord?>(null)
+        private set
+
     var activeDownloadPopup by mutableStateOf<Pair<String, Long>?>(null)
         private set
 
@@ -486,7 +496,10 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeTab(tabId: String) {
-        val target = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        val idx = uiState.tabs.indexOfFirst { it.id == tabId }
+        if (idx < 0) return
+        val target = uiState.tabs[idx]
+        val savedPreview = tabPreviews[tabId]
         tabPreviews.remove(tabId)
         lastPreviewKeys.remove(tabId)
         historySnapshots.remove(tabId)
@@ -502,6 +515,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         val remaining = uiState.tabs.filterNot { it.id == tabId }
         if (remaining.isEmpty()) {
             val replacement = TabState(url = uiState.settings.customHomepage)
+            recentlyClosedTab = ClosedTabRecord(target, idx, savedPreview, replacementTabId = replacement.id)
             uiState = uiState.copy(
                 tabs = listOf(replacement),
                 activeTabId = replacement.id,
@@ -509,6 +523,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 findState = FindState(),
             )
         } else {
+            recentlyClosedTab = ClosedTabRecord(target, idx, savedPreview)
             val nextActive = if (uiState.activeTabId == tabId) remaining.last().id else uiState.activeTabId
             uiState = uiState.copy(
                 tabs = remaining,
@@ -518,6 +533,33 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         persistTabsIfEnabled()
+    }
+
+    fun undoCloseTab() {
+        val rec = recentlyClosedTab ?: return
+        recentlyClosedTab = null
+        val base = if (rec.replacementTabId != null && uiState.tabs.size == 1 && uiState.tabs.first().id == rec.replacementTabId) {
+            emptyList()
+        } else {
+            uiState.tabs
+        }
+        val insertAt = rec.index.coerceIn(0, base.size)
+        val restoredTabs = base.toMutableList().apply { add(insertAt, rec.tab) }
+        rec.preview?.let {
+            tabPreviews[rec.tab.id] = it
+            previewVersion++
+        }
+        uiState = uiState.copy(
+            tabs = restoredTabs,
+            activeTabId = rec.tab.id,
+            barsHiddenByScroll = false,
+            findState = FindState(),
+        )
+        persistTabsIfEnabled()
+    }
+
+    fun dismissClosedTabNotice() {
+        recentlyClosedTab = null
     }
 
     fun closeAllTabs(): String {

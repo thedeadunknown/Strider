@@ -505,6 +505,7 @@ private data class MenuRowItem(
     val icon: ImageVector,
     val label: String,
     val active: Boolean = false,
+    val dividerAfter: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -555,6 +556,7 @@ fun BoxScope.BrowserMenuSheet(
             icon = Icons.Rounded.VisibilityOff,
             label = "New Incognito tab",
             active = tab.isIncognito,
+            dividerAfter = true,
             onClick = {
                 haptics.tap()
                 viewModel.newTab(incognito = true)
@@ -587,19 +589,11 @@ fun BoxScope.BrowserMenuSheet(
         MenuRowItem(
             icon = Icons.Rounded.Extension,
             label = "Scripts & CSS",
+            dividerAfter = true,
             onClick = {
                 haptics.tap()
                 onDismiss()
                 onOpenScripts()
-            },
-        ),
-        MenuRowItem(
-            icon = Icons.Rounded.Palette,
-            label = "Customize",
-            onClick = {
-                haptics.tap()
-                onDismiss()
-                onOpenTheme()
             },
         ),
         MenuRowItem(
@@ -633,10 +627,20 @@ fun BoxScope.BrowserMenuSheet(
             icon = Icons.Rounded.DesktopWindows,
             label = "Desktop site",
             active = tab.desktopMode,
+            dividerAfter = true,
             onClick = {
                 haptics.tick()
                 viewModel.toggleDesktopMode()
                 onDismiss()
+            },
+        ),
+        MenuRowItem(
+            icon = Icons.Rounded.Palette,
+            label = "Customize",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+                onOpenTheme()
             },
         ),
         MenuRowItem(
@@ -658,7 +662,7 @@ fun BoxScope.BrowserMenuSheet(
         sizing = GlassPopupSizing(
             minWidth = 248.dp,
             maxWidth = 264.dp,
-            maxHeight = 640.dp,
+            maxHeight = 680.dp,
             safeMargin = 16.dp,
         ),
         visuals = GlassPopupDefaults.visuals(
@@ -749,7 +753,7 @@ fun BoxScope.BrowserMenuSheet(
                     .background(dividerColor),
             )
 
-            // Vertical icon + label action rows (GlassDropdownPopup already provides scrolling)
+            // Vertical icon + label action rows grouped with thin category dividers
             rows.forEach { item ->
                 val tint = if (item.active) colorScheme.primary else fgTint
                 Row(
@@ -773,6 +777,15 @@ fun BoxScope.BrowserMenuSheet(
                         color = tint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.dividerAfter) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 3.dp)
+                            .height(0.5.dp)
+                            .background(dividerColor),
                     )
                 }
             }

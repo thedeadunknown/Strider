@@ -640,7 +640,7 @@ private fun StriderRoot(
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
-    val navBarBottomPad = (navBarInset - 10.dp).coerceAtLeast(10.dp)
+    val navBarBottomPad = (navBarInset - 4.dp).coerceAtLeast(10.dp)
     val bottomChromePad = navBarBottomPad + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 136.dp else 80.dp
     val barsVisible = !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
     val overlayActive = state.menuSheetOpen || state.addressEditorOpen
@@ -699,6 +699,15 @@ private fun StriderRoot(
         animationSpec = GlassMotion.arcBounds(downloadPopupVisible),
         label = "dlPopupMorph",
     )
+
+    // Auto-dismiss Closed tab + Undo pill after 4 seconds.
+    val closedTabRecord = viewModel.recentlyClosedTab
+    LaunchedEffect(closedTabRecord) {
+        if (closedTabRecord != null) {
+            kotlinx.coroutines.delay(4000L)
+            viewModel.dismissClosedTabNotice()
+        }
+    }
 
     Scaffold {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -1325,6 +1334,33 @@ private fun StriderRoot(
             )
         }
 
+        // Floating "Closed <tab>" + Undo pill right above bottom nav bar
+        AnimatedVisibility(
+            visible = closedTabRecord != null && tabsOpen && !state.menuSheetOpen && !state.addressEditorOpen,
+            enter = slideInVertically(tween(220, easing = safariZoomEasing)) { it / 2 } + fadeIn(tween(160)),
+            exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = navBarBottomPad + 76.dp),
+        ) {
+            val rec = closedTabRecord
+            if (rec != null) {
+                val label = if (rec.tab.isStartPage) "New tab" else rec.tab.title.ifBlank { rec.tab.host }
+                ClosedTabUndoPill(
+                    label = "Closed $label",
+                    backdrop = navGlassBackdrop,
+                    isDark = isDark,
+                    blurEnabled = s.blurEnabled,
+                    blurIntensity = s.blurIntensity,
+                    liquidGlassEnabled = s.floatingBottomBar && s.liquidGlassEnabled,
+                    onUndo = {
+                        haptics.confirm()
+                        viewModel.undoCloseTab()
+                    },
+                )
+            }
+        }
+
         // 3-piece floating nav bar: [ Search ]  [ Home | Tabs ]  [ Menu ]
         AnimatedVisibility(
             visible = barsVisible && !state.addressEditorOpen,
@@ -1728,6 +1764,66 @@ private fun StriderRoot(
         }
     }
     }
+    }
+}
+
+@Composable
+private fun ClosedTabUndoPill(
+    label: String,
+    backdrop: com.kyant.backdrop.Backdrop?,
+    isDark: Boolean,
+    blurEnabled: Boolean,
+    blurIntensity: Int,
+    liquidGlassEnabled: Boolean,
+    onUndo: () -> Unit,
+) {
+    val fgTint = if (isDark) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
+    val undoBg = if (isDark) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
+    val undoFg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    LiquidGlassPill(
+        backdrop = backdrop,
+        isDark = isDark,
+        blurEnabled = blurEnabled,
+        blurIntensity = blurIntensity,
+        liquidGlassEnabled = liquidGlassEnabled,
+        height = 54.dp,
+        modifier = Modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
+    ) {
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.Filled.Layers,
+            contentDescription = null,
+            tint = fgTint.copy(alpha = 0.85f),
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = fgTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(undoBg)
+                .clickable(onClick = onUndo)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Undo",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = undoFg,
+            )
+        }
     }
 }
 
