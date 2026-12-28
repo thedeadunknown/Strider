@@ -134,13 +134,22 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setTabPreview(tabId: String, bitmap: ImageBitmap) {
-        val safeCopy = runCatching {
+        val copyBmp = runCatching {
             val src = bitmap.asAndroidBitmap()
-            val copy = src.copy(Bitmap.Config.ARGB_8888, false)
-            copy?.asImageBitmap()
+            src.copy(Bitmap.Config.ARGB_8888, false)
         }.getOrNull()
-        tabPreviews[tabId] = safeCopy ?: bitmap
+        tabPreviews[tabId] = copyBmp?.asImageBitmap() ?: bitmap
         previewVersion++
+        val isIncognito = uiState.tabs.firstOrNull { it.id == tabId }?.isIncognito == true
+        if (!isIncognito && copyBmp != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    FileOutputStream(File(previewDir, "$tabId.jpg")).use { out ->
+                        copyBmp.compress(Bitmap.CompressFormat.JPEG, 74, out)
+                    }
+                }
+            }
+        }
     }
 
     fun getTabZoomSnapshot(tabId: String): ImageBitmap? {

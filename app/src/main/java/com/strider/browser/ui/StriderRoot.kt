@@ -461,6 +461,13 @@ private fun StriderRoot(
                 scope.launch {
                     if (!isKnownVisible) {
                         tabsListState.scrollToItem(activeRowItemIdx)
+                        if (activeRowItemIdx > 0) {
+                            withFrameNanos { }
+                            val limit = tabsScrollBehavior.state.heightOffsetLimit
+                            if (limit.isFinite() && limit < 0f) {
+                                tabsScrollBehavior.state.heightOffset = limit
+                            }
+                        }
                     }
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(
@@ -486,6 +493,13 @@ private fun StriderRoot(
                     tabsOpen = true
                     if (!isKnownVisible) {
                         tabsListState.scrollToItem(activeRowItemIdx)
+                        if (activeRowItemIdx > 0) {
+                            withFrameNanos { }
+                            val limit = tabsScrollBehavior.state.heightOffsetLimit
+                            if (limit.isFinite() && limit < 0f) {
+                                tabsScrollBehavior.state.heightOffset = limit
+                            }
+                        }
                     }
                     tabsProgress.snapTo(0f)
                     tabsProgress.animateTo(

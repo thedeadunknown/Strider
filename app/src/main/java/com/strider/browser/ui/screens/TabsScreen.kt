@@ -219,6 +219,7 @@ fun TabsScreen(
                                 val active = tab.id == state.activeTabId
                                 val isFlying = tab.id == flyingTabId
                                 val preview = viewModel.getTabPreview(tab.id)
+                                    ?: if (tab.isStartPage && !tab.isIncognito) viewModel.getStartPagePreview() else null
                                 val cardBoundsRef = remember(tab.id) { arrayOfNulls<Rect>(1) }
                                 val targetBorderColor = when {
                                     active -> colorScheme.primary.copy(alpha = 0.90f)
