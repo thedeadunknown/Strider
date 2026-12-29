@@ -156,6 +156,8 @@ data class BrowserSettings(
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val customSearchUrl: String = "https://duckduckgo.com/?q=%s",
     val customHomepage: String = "",
+    val downloadFolderUri: String = "",
+    val downloadFolderLabel: String = "Downloads",
     val restoreTabsOnRestart: Boolean = true,
     val predictiveGestures: Boolean = true,
     val userAgentPreset: UserAgentPreset = UserAgentPreset.DEFAULT,

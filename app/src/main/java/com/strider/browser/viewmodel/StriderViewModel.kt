@@ -399,6 +399,26 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings { it.copy(tinySearchBar = enabled) }
     }
 
+    fun setDownloadFolder(uriString: String, label: String) {
+        updateSettings {
+            it.copy(
+                downloadFolderUri = uriString,
+                downloadFolderLabel = label.ifBlank { StriderDownloader.DEFAULT_FOLDER_LABEL },
+            )
+        }
+        showNotice("Downloads will save to ${label.ifBlank { StriderDownloader.DEFAULT_FOLDER_LABEL }}")
+    }
+
+    fun resetDownloadFolder() {
+        updateSettings {
+            it.copy(
+                downloadFolderUri = "",
+                downloadFolderLabel = StriderDownloader.DEFAULT_FOLDER_LABEL,
+            )
+        }
+        showNotice("Downloads folder reset to Downloads")
+    }
+
     fun setBarsHiddenByScroll(hidden: Boolean) {
         if (uiState.barsHiddenByScroll == hidden) return
         uiState = uiState.copy(barsHiddenByScroll = hidden)
@@ -1082,10 +1102,12 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(status = DownloadStatus.DOWNLOADING, speedBytesPerSec = 0L, errorMessage = "")
         }
         val appCtx = getApplication<Application>()
+        val customTreeUri = uiState.settings.downloadFolderUri
         val job = viewModelScope.launch(Dispatchers.IO) {
             val result = StriderDownloader.download(
                 context = appCtx,
                 item = item,
+                customTreeUri = customTreeUri,
                 onProgress = { downloaded, total, speed, mime, name ->
                     launch(Dispatchers.Main) {
                         updateDownloadItem(item.id, persist = false) { current ->

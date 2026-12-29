@@ -190,6 +190,8 @@ class StriderStore(context: Context) {
         put("searchEngine", s.searchEngine.name)
         put("customSearchUrl", s.customSearchUrl)
         put("customHomepage", s.customHomepage)
+        put("downloadFolderUri", s.downloadFolderUri)
+        put("downloadFolderLabel", s.downloadFolderLabel)
         put("restoreTabsOnRestart", s.restoreTabsOnRestart)
         put("predictiveGestures", s.predictiveGestures)
         put("userAgentPreset", s.userAgentPreset.name)
@@ -225,6 +227,8 @@ class StriderStore(context: Context) {
         searchEngine = o.optString("searchEngine").toEnum(SearchEngine.DUCKDUCKGO),
         customSearchUrl = o.optString("customSearchUrl", "https://duckduckgo.com/?q=%s"),
         customHomepage = o.optString("customHomepage", ""),
+        downloadFolderUri = o.optString("downloadFolderUri", ""),
+        downloadFolderLabel = o.optString("downloadFolderLabel", "Downloads"),
         restoreTabsOnRestart = o.optBoolean("restoreTabsOnRestart", true),
         predictiveGestures = o.optBoolean("predictiveGestures", true),
         userAgentPreset = o.optString("userAgentPreset").toEnum(UserAgentPreset.DEFAULT),

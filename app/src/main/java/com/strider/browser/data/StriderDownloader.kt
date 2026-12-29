@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.MimeTypeMap
@@ -32,7 +33,8 @@ object StriderDownloader {
     private const val MAX_REDIRECTS = 6
     private const val BUFFER_SIZE = 16 * 1024
     private const val PROGRESS_INTERVAL_MS = 220L
-    private const val RELATIVE_DIR = "Download/Strider"
+    const val DEFAULT_FOLDER_LABEL = "Downloads"
+    private const val RELATIVE_DIR = "Download"
 
     private fun partialDir(context: Context): File =
         File(context.cacheDir, "partial_downloads").apply { mkdirs() }
@@ -53,10 +55,66 @@ object StriderDownloader {
         return cleaned.ifBlank { "download_${System.currentTimeMillis()}" }.take(120)
     }
 
+    fun formatTreeUriLabel(treeUri: Uri): String {
+        val raw = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return treeUri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "Custom folder"
+        val volume = raw.substringBefore(':', "")
+        val relPath = raw.substringAfter(':', raw).trim('/')
+        return when {
+            relPath.isBlank() -> if (volume.equals("primary", true)) "Internal storage" else volume
+            relPath.equals("Download", true) -> DEFAULT_FOLDER_LABEL
+            relPath.startsWith("Download/", true) -> "$DEFAULT_FOLDER_LABEL/${relPath.substring(9)}"
+            volume.equals("primary", true) -> relPath
+            else -> "SD Card/$relPath"
+        }
+    }
+
+    private fun extractContentDispositionFileName(contentDisposition: String?): String? {
+        if (contentDisposition.isNullOrBlank()) return null
+        // 1. RFC 5987 / RFC 6266: filename*=UTF-8''percent-encoded-name
+        val extRegex = Regex("filename\\*\\s*=\\s*(?:[A-Za-z0-9_-]+)?'[^']*'([^;\\r\\n]+)", RegexOption.IGNORE_CASE)
+        extRegex.find(contentDisposition)?.groupValues?.getOrNull(1)?.trim()?.trim('"')?.let { raw ->
+            val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+            if (decoded.isNotBlank()) return decoded.substringAfterLast('/').substringAfterLast('\\')
+        }
+        // 2. Quoted: filename="name with spaces.zip"
+        val quotedRegex = Regex("filename\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        quotedRegex.find(contentDisposition)?.groupValues?.getOrNull(1)?.trim()?.let { raw ->
+            val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+            if (decoded.isNotBlank()) return decoded.substringAfterLast('/').substringAfterLast('\\')
+        }
+        // 3. Unquoted: filename=name.zip
+        val plainRegex = Regex("filename\\s*=\\s*([^;\\r\\n]+)", RegexOption.IGNORE_CASE)
+        plainRegex.find(contentDisposition)?.groupValues?.getOrNull(1)?.trim()?.trim('"')?.let { raw ->
+            val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+            if (decoded.isNotBlank()) return decoded.substringAfterLast('/').substringAfterLast('\\')
+        }
+        return null
+    }
+
+    private fun extractUrlPathFileName(url: String): String? {
+        val path = runCatching { Uri.parse(url).path }.getOrNull() ?: return null
+        val segment = path.substringAfterLast('/').trim()
+        if (segment.isBlank()) return null
+        val decoded = runCatching { URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
+        return decoded.takeIf { it.isNotBlank() && it != "." && it != ".." }
+    }
+
     fun guessFileName(url: String, contentDisposition: String?, mimeType: String?): String {
         if (url.startsWith("data:", ignoreCase = true)) {
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType ?: "") ?: "bin"
             return "file_${System.currentTimeMillis()}.$ext"
+        }
+        // Prefer RFC 6266 Content-Disposition filename verbatim (fixes GitHub .zip -> .bin truncation).
+        extractContentDispositionFileName(contentDisposition)?.let { dispName ->
+            return sanitizeFileName(dispName)
+        }
+        // Next prefer the full decoded URL path segment whenever it already has an extension.
+        extractUrlPathFileName(url)?.let { pathName ->
+            val ext = pathName.substringAfterLast('.', "")
+            if (ext.isNotEmpty() && ext.length in 1..10 && ext.all { it.isLetterOrDigit() }) {
+                return sanitizeFileName(pathName)
+            }
         }
         val guessed = runCatching {
             URLUtil.guessFileName(url, contentDisposition, mimeType)
@@ -79,11 +137,12 @@ object StriderDownloader {
     suspend fun download(
         context: Context,
         item: DownloadItem,
+        customTreeUri: String = "",
         onProgress: (downloaded: Long, total: Long, speedBytesPerSec: Long, mime: String, fileName: String) -> Unit,
     ): DownloadItem {
         // Handle inline data: URLs immediately without network access.
         if (item.url.startsWith("data:", ignoreCase = true)) {
-            val saved = saveDataUrl(context, item)
+            val saved = saveDataUrl(context, item, customTreeUri)
             return if (saved != null) saved else item.copy(
                 status = DownloadStatus.FAILED,
                 speedBytesPerSec = 0L,
@@ -131,7 +190,7 @@ object StriderDownloader {
             if (code == 416 && existingBytes > 0L) {
                 finalConn.disconnect()
                 partFile.delete()
-                return download(context, item.copy(downloadedBytes = 0L), onProgress)
+                return download(context, item.copy(downloadedBytes = 0L), customTreeUri, onProgress)
             }
 
             if (code !in 200..299) {
@@ -157,10 +216,13 @@ object StriderDownloader {
 
             val headerMime = finalConn.contentType
             val disposition = finalConn.getHeaderField("Content-Disposition")
-            val resolvedName = if (!disposition.isNullOrBlank()) {
-                guessFileName(currentUrl, disposition, headerMime)
-            } else {
-                item.fileName
+            val resolvedName = when {
+                !disposition.isNullOrBlank() -> guessFileName(currentUrl, disposition, headerMime)
+                item.fileName.endsWith(".bin", true) -> {
+                    val fromFinal = guessFileName(currentUrl, null, headerMime)
+                    if (!fromFinal.endsWith(".bin", true)) fromFinal else item.fileName
+                }
+                else -> item.fileName
             }
             val resolvedMime = resolveMimeType(resolvedName, headerMime ?: item.mimeType)
 
@@ -193,7 +255,7 @@ object StriderDownloader {
             }
 
             onProgress(downloaded, totalBytes.takeIf { it > 0L } ?: downloaded, 0L, resolvedMime, resolvedName)
-            val publishedUri = publishToMediaStore(context, partFile, resolvedName, resolvedMime)
+            val publishedUri = publishFile(context, partFile, resolvedName, resolvedMime, customTreeUri)
             partFile.delete()
 
             return if (publishedUri != null) {
@@ -232,7 +294,7 @@ object StriderDownloader {
         }
     }
 
-    private fun saveDataUrl(context: Context, item: DownloadItem): DownloadItem? {
+    private fun saveDataUrl(context: Context, item: DownloadItem, customTreeUri: String): DownloadItem? {
         return runCatching {
             val comma = item.url.indexOf(',')
             if (comma < 0) return null
@@ -246,7 +308,7 @@ object StriderDownloader {
             }
             val tmp = partialFile(context, item.id)
             tmp.writeBytes(bytes)
-            val uri = publishToMediaStore(context, tmp, item.fileName, mime) ?: return null
+            val uri = publishFile(context, tmp, item.fileName, mime, customTreeUri) ?: return null
             tmp.delete()
             item.copy(
                 mimeType = mime,
@@ -257,6 +319,51 @@ object StriderDownloader {
                 uriString = uri.toString(),
                 errorMessage = "",
             )
+        }.getOrNull()
+    }
+
+    private fun publishFile(
+        context: Context,
+        sourceFile: File,
+        fileName: String,
+        mimeType: String,
+        customTreeUri: String,
+    ): Uri? {
+        if (customTreeUri.isNotBlank()) {
+            publishToTreeUri(context, sourceFile, fileName, mimeType, Uri.parse(customTreeUri))?.let {
+                return it
+            }
+        }
+        return publishToMediaStore(context, sourceFile, fileName, mimeType)
+    }
+
+    private fun publishToTreeUri(
+        context: Context,
+        sourceFile: File,
+        fileName: String,
+        mimeType: String,
+        treeUri: Uri,
+    ): Uri? {
+        val resolver = context.contentResolver
+        return runCatching {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val createdUri = DocumentsContract.createDocument(
+                resolver,
+                parentDocUri,
+                mimeType.ifBlank { "application/octet-stream" },
+                sanitizeFileName(fileName),
+            ) ?: return null
+            runCatching {
+                resolver.openOutputStream(createdUri)?.use { out ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(out, BUFFER_SIZE)
+                    }
+                } ?: error("Output stream unavailable")
+                createdUri
+            }.onFailure {
+                runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
+            }.getOrNull()
         }.getOrNull()
     }
 
@@ -291,8 +398,13 @@ object StriderDownloader {
 
     fun deleteMediaEntry(context: Context, uriString: String) {
         if (uriString.isBlank()) return
+        val uri = Uri.parse(uriString)
         val deleted = runCatching {
-            context.contentResolver.delete(Uri.parse(uriString), null, null)
+            if (DocumentsContract.isDocumentUri(context, uri)) {
+                DocumentsContract.deleteDocument(context.contentResolver, uri)
+            } else {
+                context.contentResolver.delete(uri, null, null)
+            }
         }
         if (deleted.isFailure) { /* ignore */ }
     }

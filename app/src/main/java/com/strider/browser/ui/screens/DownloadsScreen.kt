@@ -1,5 +1,8 @@
 package com.strider.browser.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
@@ -50,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,12 +97,28 @@ fun DownloadsScreen(
     bottomPadding: Dp,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = rememberAppHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
 
     var addUrlDialogOpen by remember { mutableStateOf(false) }
+    var locationDialogOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            val label = StriderDownloader.formatTreeUriLabel(uri)
+            viewModel.setDownloadFolder(uri.toString(), label)
+        }
+    }
+
+    val folderLabel = state.settings.downloadFolderLabel.ifBlank { StriderDownloader.DEFAULT_FOLDER_LABEL }
+    val hasCustomFolder = state.settings.downloadFolderUri.isNotBlank()
 
     val downloads = state.downloads
     val activeCount = downloads.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
@@ -129,6 +150,19 @@ fun DownloadsScreen(
                     }
                 },
                 actions = {
+                    GlassIconButton(
+                        onClick = {
+                            haptics.tap()
+                            locationDialogOpen = true
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Download location",
+                            tint = colorScheme.onBackground,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                     GlassIconButton(
                         onClick = {
                             haptics.tap()
@@ -185,6 +219,61 @@ fun DownloadsScreen(
                     }
                 }
 
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.tap()
+                                locationDialogOpen = true
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Download location",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = folderLabel,
+                                    fontSize = 12.sp,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = "Change",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
                 if (downloads.isNotEmpty()) {
                     item {
                         Text(
@@ -193,7 +282,7 @@ fun DownloadsScreen(
                                 if (activeCount > 0 && completedCount > 0) append(" · ")
                                 if (completedCount > 0) append("$completedCount completed")
                                 if (activeCount == 0 && completedCount == 0) append("${downloads.size} items")
-                                append(" · Saved to Downloads/Strider")
+                                append(" · Saved to $folderLabel")
                             },
                             fontSize = 12.5.sp,
                             color = colorScheme.onSurfaceVariantSummary,
@@ -269,6 +358,47 @@ fun DownloadsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    StriderGlassDialog(
+        show = locationDialogOpen,
+        title = "Download location",
+        summary = "Currently saving to: $folderLabel",
+        backdrop = backdrop,
+        onDismissRequest = { locationDialogOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "Cancel",
+                    onClick = { locationDialogOpen = false },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "Choose folder",
+                    onClick = {
+                        locationDialogOpen = false
+                        folderPickerLauncher.launch(null)
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (hasCustomFolder) {
+                TextButton(
+                    text = "Reset to Downloads",
+                    onClick = {
+                        haptics.tick()
+                        viewModel.resetDownloadFolder()
+                        locationDialogOpen = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
