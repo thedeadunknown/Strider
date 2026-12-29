@@ -23,9 +23,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
@@ -36,8 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,8 +70,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -89,7 +96,11 @@ fun StartPageScreen(
 
     var addDialogOpen by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<Shortcut?>(null) }
+    var engineMenuOpen by remember { mutableStateOf(false) }
+    var engineAnchorBounds by remember { mutableStateOf(Rect.Zero) }
+    val dialogBottomPad = 82.dp
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             GlassTopAppBar(
@@ -180,6 +191,38 @@ fun StartPageScreen(
                         } else {
                             viewModel.setAdBlockEnabled(!settings.adBlockEnabled)
                         }
+                    },
+                    footerContent = if (!tab.isIncognito) {
+                        {
+                            Row(
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        val b = coords.boundsInRoot()
+                                        if (!b.isEmpty) engineAnchorBounds = b
+                                    }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        haptics.tap()
+                                        engineMenuOpen = true
+                                    }
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Search engine · ${settings.searchEngine.label}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Change search engine",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        null
                     },
                 )
             }
@@ -320,24 +363,6 @@ fun StartPageScreen(
                 }
             }
 
-            // Inline search engine changer dropdown on the homepage
-            item(key = "home_search_engine") {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    val engineIdx = SearchEngine.entries.indexOf(settings.searchEngine).coerceAtLeast(0)
-                    GlassDropdownPreference(
-                        backdrop = backdrop,
-                        title = "Search engine",
-                        summary = settings.searchEngine.label,
-                        items = SearchEngine.entries.map { it.label },
-                        selectedIndex = engineIdx,
-                        onSelectedIndexChange = { idx ->
-                            haptics.tick()
-                            SearchEngine.entries.getOrNull(idx)?.let { viewModel.setSearchEngine(it) }
-                        },
-                    )
-                }
-            }
-
             // Speed dial shortcuts card (3-column grid inside TrueColorOS card)
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -433,9 +458,63 @@ fun StartPageScreen(
         }
     }
 
+    if (!engineAnchorBounds.isEmpty) {
+        GlassDropdownPopup(
+            show = engineMenuOpen,
+            onDismissRequest = { engineMenuOpen = false },
+            anchorBounds = engineAnchorBounds,
+            backdrop = backdrop,
+            sizing = GlassPopupSizing(
+                minWidth = 196.dp,
+                maxWidth = 240.dp,
+                maxHeight = 420.dp,
+                safeMargin = 16.dp,
+            ),
+            visuals = GlassPopupDefaults.visuals(
+                containerColor = colorScheme.surfaceContainer,
+            ),
+            cornerRadius = 22.dp,
+            contentPadding = PaddingValues(vertical = 6.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SearchEngine.entries.forEach { engine ->
+                    val selected = engine == settings.searchEngine
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.tick()
+                                viewModel.setSearchEngine(engine)
+                                engineMenuOpen = false
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = engine.label,
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) colorScheme.primary else colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     AddShortcutDialog(
         show = addDialogOpen,
         backdrop = backdrop,
+        bottomPadding = dialogBottomPad,
         onDismiss = { addDialogOpen = false },
         onAdd = { title, url ->
             viewModel.addShortcut(title, url)
@@ -450,6 +529,7 @@ fun StartPageScreen(
         title = "Remove shortcut?",
         summary = lastDeleteCandidate?.let { "${it.title} (${it.url})" },
         backdrop = backdrop,
+        bottomPadding = dialogBottomPad,
         onDismissRequest = { deleteCandidate = null },
     ) {
         val target = lastDeleteCandidate
@@ -476,12 +556,14 @@ fun StartPageScreen(
             }
         }
     }
+    }
 }
 
 @Composable
 private fun AddShortcutDialog(
     show: Boolean,
     backdrop: LayerBackdrop?,
+    bottomPadding: Dp,
     onDismiss: () -> Unit,
     onAdd: (title: String, url: String) -> Unit,
 ) {
@@ -499,6 +581,7 @@ private fun AddShortcutDialog(
         title = "Add shortcut",
         summary = "Pin a website to Strider's start page.",
         backdrop = backdrop,
+        bottomPadding = bottomPadding,
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

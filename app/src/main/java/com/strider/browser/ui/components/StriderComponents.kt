@@ -135,6 +135,7 @@ fun StriderHeroCard(
     icon: ImageVector,
     tone: HeroTone,
     onClick: (() -> Unit)? = null,
+    footerContent: (@Composable () -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val cardColor = when (tone) {
@@ -265,11 +266,15 @@ fun StriderHeroCard(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                Text(
-                    text = footer,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                if (footerContent != null) {
+                    footerContent()
+                } else {
+                    Text(
+                        text = footer,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
     }
@@ -468,6 +473,7 @@ fun StriderGlassDialog(
     title: String,
     summary: String? = null,
     backdrop: LayerBackdrop? = null,
+    bottomPadding: Dp = 14.dp,
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -526,7 +532,7 @@ fun StriderGlassDialog(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomPadding),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Box(
