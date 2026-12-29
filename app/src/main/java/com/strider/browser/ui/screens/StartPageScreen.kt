@@ -63,8 +63,6 @@ import com.strider.browser.ui.components.StriderHeroCard
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
-import com.strider.browser.ui.components.striderCornerRadius
-import com.strider.browser.ui.components.striderShape
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -205,7 +203,7 @@ fun StartPageScreen(
                                         val b = coords.boundsInRoot()
                                         if (!b.isEmpty) engineAnchorBounds = b
                                     }
-                                    .clip(striderShape(10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         haptics.tap()
                                         engineMenuOpen = true
@@ -237,7 +235,6 @@ fun StartPageScreen(
                 item(key = "home_search_bar") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = striderCornerRadius(16.dp),
                         onClick = {
                             haptics.tap()
                             viewModel.setAddressEditorOpen(true)
@@ -276,7 +273,6 @@ fun StartPageScreen(
                 ) {
                     Card(
                         modifier = Modifier.weight(1f),
-                        cornerRadius = striderCornerRadius(16.dp),
                         onClick = {
                             haptics.tap()
                             onOpenBookmarks()
@@ -291,7 +287,7 @@ fun StartPageScreen(
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
-                                    .clip(striderShape(10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(colorScheme.primary.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -323,7 +319,6 @@ fun StartPageScreen(
                     }
                     Card(
                         modifier = Modifier.weight(1f),
-                        cornerRadius = striderCornerRadius(16.dp),
                         onClick = {
                             haptics.tap()
                             onOpenHistory()
@@ -338,7 +333,7 @@ fun StartPageScreen(
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
-                                    .clip(striderShape(10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(colorScheme.primary.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -373,7 +368,7 @@ fun StartPageScreen(
 
             // Speed dial shortcuts card (3-column grid inside TrueColorOS card)
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -407,7 +402,7 @@ fun StartPageScreen(
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(striderShape(14.dp))
+                                            .clip(RoundedCornerShape(14.dp))
                                             .background(colorScheme.surface)
                                             .combinedClickable(
                                                 onClick = {
@@ -481,7 +476,7 @@ fun StartPageScreen(
             visuals = GlassPopupDefaults.visuals(
                 containerColor = colorScheme.surfaceContainer,
             ),
-            cornerRadius = striderCornerRadius(22.dp),
+            cornerRadius = 22.dp,
             contentPadding = PaddingValues(vertical = 6.dp),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -647,7 +642,7 @@ fun StriderInputBox(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(striderShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(colorScheme.surface)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,

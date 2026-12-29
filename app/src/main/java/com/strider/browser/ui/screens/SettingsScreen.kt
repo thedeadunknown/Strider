@@ -55,7 +55,6 @@ import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
-import com.strider.browser.ui.components.striderCornerRadius
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -151,7 +150,7 @@ fun SettingsScreen(
 
             // Appearance & customization (mirrors TrueColorOS Settings layout)
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "Theme",
                         summary = "${s.themeMode.label} · ${if (s.floatingBottomBar) "Liquid pill" else "Glass bar"}",
@@ -189,7 +188,7 @@ fun SettingsScreen(
 
             // Search & homepage
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     val engineIdx = SearchEngine.entries.indexOf(s.searchEngine).coerceAtLeast(0)
                     GlassDropdownPreference(
                         backdrop = backdrop,
@@ -275,7 +274,7 @@ fun SettingsScreen(
 
             // Privacy & Ad Blocker
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         title = "Ad & tracker blocker",
                         summary = "${s.totalAdsBlocked} blocked · ${viewModel.adBlockStatus}",
@@ -381,7 +380,7 @@ fun SettingsScreen(
 
             // Web engine controls
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     val uaIdx = UserAgentPreset.entries.indexOf(s.userAgentPreset).coerceAtLeast(0)
                     GlassDropdownPreference(
                         backdrop = backdrop,
@@ -485,7 +484,7 @@ fun SettingsScreen(
 
             // Data, backup & about
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         title = "Clear data on exit",
                         summary = "Wipe cookies, cache, and history when closing.",

@@ -40,7 +40,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,8 +58,6 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
-import com.strider.browser.model.CornerStyle
 import com.strider.browser.model.Notice
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
@@ -79,19 +76,6 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 val LocalPageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
-val LocalCornerStyle = compositionLocalOf { CornerStyle.SQUIRCLE }
-
-@Composable
-fun striderCornerRadius(squircleRadius: Dp): Dp = when (LocalCornerStyle.current) {
-    CornerStyle.SQUIRCLE -> squircleRadius
-    CornerStyle.RECTANGLE -> (squircleRadius * 0.25f).coerceIn(2.dp, 6.dp)
-}
-
-@Composable
-fun striderShape(squircleRadius: Dp): Shape = when (LocalCornerStyle.current) {
-    CornerStyle.SQUIRCLE -> RoundedRectangle(squircleRadius)
-    CornerStyle.RECTANGLE -> RoundedCornerShape((squircleRadius * 0.25f).coerceIn(2.dp, 6.dp))
-}
 
 /** Native Miuix 0.9.5-rc06 blur backdrop matching KernelSU v3.3.2 BlurExt.kt. */
 @Composable
@@ -119,7 +103,7 @@ fun StatusTagMiuix(
     Box(
         modifier = modifier.background(
             color = backgroundColor,
-            shape = striderShape(6.dp),
+            shape = RoundedCornerShape(6.dp),
         ),
     ) {
         Text(
@@ -224,7 +208,6 @@ fun StriderHeroCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = striderCornerRadius(16.dp),
         colors = CardDefaults.defaultColors(
             color = cardColor,
             contentColor = contentColor,
@@ -427,7 +410,6 @@ fun NoticeCard(
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = striderCornerRadius(16.dp),
         colors = CardDefaults.defaultColors(color = bg, contentColor = fg),
         onClick = onDismiss,
         showIndication = true,
@@ -521,7 +503,7 @@ fun StriderGlassDialog(
     val p = progress.value
     if (!show && p <= 0.001f) return
 
-    val dialogShape = striderShape(28.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
     val blurPx = with(density) { 24.dp.toPx() }
     val fillColor = if (backdrop != null) {
         colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.80f)

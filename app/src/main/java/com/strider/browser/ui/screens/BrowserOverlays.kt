@@ -93,7 +93,6 @@ import com.kyant.shapes.RoundedRectangle
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.ui.components.LiquidGlassPill
 import com.strider.browser.ui.components.rememberAppHaptics
-import com.strider.browser.ui.components.striderCornerRadius
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.Card
@@ -456,7 +455,6 @@ fun FindInPageBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
-        cornerRadius = striderCornerRadius(16.dp),
     ) {
         Row(
             modifier = Modifier
@@ -670,7 +668,7 @@ fun BoxScope.BrowserMenuSheet(
         visuals = GlassPopupDefaults.visuals(
             containerColor = colorScheme.surfaceContainer,
         ),
-        cornerRadius = striderCornerRadius(28.dp),
+        cornerRadius = 28.dp,
         contentPadding = PaddingValues(top = 6.dp, bottom = 8.dp),
     ) {
         // Single non-scrolling Column so PopupColumnMeasurePolicy.probeHeight measures ALL rows

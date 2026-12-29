@@ -33,7 +33,6 @@ import com.strider.browser.data.StriderStore
 import com.strider.browser.model.Bookmark
 import com.strider.browser.model.BrowserSettings
 import com.strider.browser.model.BrowserUiState
-import com.strider.browser.model.CornerStyle
 import com.strider.browser.model.DownloadItem
 import com.strider.browser.model.DownloadStatus
 import com.strider.browser.model.FindState
@@ -389,7 +388,6 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun setStatusBarBlur(enabled: Boolean) = updateSettings { it.copy(statusBarBlur = enabled) }
     fun setLiquidGlassEnabled(enabled: Boolean) = updateSettings { it.copy(liquidGlassEnabled = enabled) }
     fun setFloatingBottomBar(enabled: Boolean) = updateSettings { it.copy(floatingBottomBar = enabled) }
-    fun setCornerStyle(style: CornerStyle) = updateSettings { it.copy(cornerStyle = style) }
 
     // ---- Browser preferences ----
     fun setToolbarPosition(pos: ToolbarPosition) = updateSettings { it.copy(toolbarPosition = pos) }

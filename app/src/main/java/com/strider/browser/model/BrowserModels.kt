@@ -29,11 +29,6 @@ enum class ToolbarPosition(val label: String) {
     TOP("Top"),
 }
 
-enum class CornerStyle(val label: String) {
-    SQUIRCLE("Squircle"),
-    RECTANGLE("Rectangle"),
-}
-
 enum class SearchEngine(val label: String, val searchUrl: String, val homeUrl: String) {
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s", "https://duckduckgo.com"),
     GOOGLE("Google", "https://www.google.com/search?q=%s", "https://www.google.com"),
@@ -154,7 +149,6 @@ data class BrowserSettings(
     val statusBarBlur: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
     val floatingBottomBar: Boolean = false,
-    val cornerStyle: CornerStyle = CornerStyle.SQUIRCLE,
     // Browser customization
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     val autoHideBars: Boolean = false,

@@ -57,7 +57,6 @@ import com.strider.browser.model.BrowserUiState
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
-import com.strider.browser.ui.components.striderShape
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -358,7 +357,7 @@ fun TabsScreen(
                                                         1f
                                                     }
                                                 }
-                                                .clip(striderShape(SafariTabCardCorner))
+                                                .clip(RoundedCornerShape(SafariTabCardCorner))
                                                 .background(colorScheme.surface),
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -417,7 +416,7 @@ fun TabsScreen(
                                                     modifier = Modifier
                                                         .align(Alignment.BottomEnd)
                                                         .padding(8.dp)
-                                                        .clip(striderShape(8.dp))
+                                                        .clip(RoundedCornerShape(8.dp))
                                                         .background(Color.Black.copy(alpha = 0.65f))
                                                         .padding(horizontal = 6.dp, vertical = 3.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -454,7 +453,7 @@ fun TabsScreen(
                                                 .border(
                                                     width = animatedBorderWidth,
                                                     color = animatedBorderColor,
-                                                    shape = striderShape(SafariTabCardCorner),
+                                                    shape = RoundedCornerShape(SafariTabCardCorner),
                                                 ),
                                         )
                                     }

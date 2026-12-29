@@ -50,8 +50,6 @@ import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
-import com.strider.browser.ui.components.striderCornerRadius
-import com.strider.browser.ui.components.striderShape
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -171,8 +169,8 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
-                        .clip(striderShape(14.dp))
-                        .border(1.dp, segBorder, striderShape(14.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, segBorder, RoundedCornerShape(14.dp)),
                 ) {
                     listOf("Bookmarks (${state.bookmarks.size})", "History (${state.history.size})").forEachIndexed { idx, label ->
                         val active = section == idx
@@ -199,7 +197,7 @@ fun LibraryScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Box(modifier = Modifier.padding(10.dp)) {
                         StriderInputBox(
                             value = query,
@@ -224,7 +222,7 @@ fun LibraryScreen(
                     }
                 } else {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             Column {
                                 items.forEach { b ->
                                     LibraryRow(
@@ -259,7 +257,7 @@ fun LibraryScreen(
                     }
                 } else {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             Column {
                                 items.forEach { h ->
                                     LibraryRow(
@@ -382,7 +380,7 @@ private fun EmptyLibraryCard(
     title: String,
     summary: String,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

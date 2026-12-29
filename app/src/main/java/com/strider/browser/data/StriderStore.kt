@@ -184,7 +184,6 @@ class StriderStore(context: Context) {
         put("statusBarBlur", s.statusBarBlur)
         put("liquidGlassEnabled", s.liquidGlassEnabled)
         put("floatingBottomBar", s.floatingBottomBar)
-        put("cornerStyle", s.cornerStyle.name)
         put("toolbarPosition", s.toolbarPosition.name)
         put("autoHideBars", s.autoHideBars)
         put("tinySearchBar", s.tinySearchBar)
@@ -223,7 +222,6 @@ class StriderStore(context: Context) {
         statusBarBlur = o.optBoolean("statusBarBlur", true),
         liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
         floatingBottomBar = o.optBoolean("floatingBottomBar", false),
-        cornerStyle = o.optString("cornerStyle").toEnum(CornerStyle.SQUIRCLE),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),
         autoHideBars = o.optBoolean("autoHideBars", false),
         tinySearchBar = o.optBoolean("tinySearchBar", false),

@@ -169,9 +169,7 @@ import com.strider.browser.model.DownloadStatus
 import com.strider.browser.model.TabState
 import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.ui.components.LiquidGlassPill
-import com.strider.browser.ui.components.LocalCornerStyle
 import com.strider.browser.ui.components.LocalPageBackdrop
-import com.strider.browser.ui.components.striderCornerRadius
 import com.strider.browser.ui.components.PredictiveBackScreen
 import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.StriderPageMotion
@@ -791,10 +789,7 @@ private fun StriderRoot(
     }
 
     Scaffold {
-    CompositionLocalProvider(
-        LocalPageBackdrop provides pageBackdrop,
-        LocalCornerStyle provides s.cornerStyle,
-    ) {
+    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1191,7 +1186,7 @@ private fun StriderRoot(
         if (currentFlyingId != null) {
             val statusInsetPx = with(density) { statusInset.toPx() }
             val startTopPx = 0f
-            val cardCornerPx = with(density) { striderCornerRadius(SafariTabCardCorner).toPx() }
+            val cardCornerPx = with(density) { SafariTabCardCorner.toPx() }
             val ringStrokeBasePx = with(density) { 2.dp.toPx() }
             val activeRingColor = colorScheme.primary.copy(alpha = 0.90f)
             val snap = flyingSnapshot
