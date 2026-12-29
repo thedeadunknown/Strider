@@ -140,6 +140,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -193,6 +194,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
@@ -684,11 +686,7 @@ private fun StriderRoot(
         !state.menuSheetOpen
     val barsCollapsed = canCollapseBottomBars && state.barsHiddenByScroll
     val statusInsetPx = with(density) { statusInset.toPx() }.coerceAtLeast(1f)
-    val statusScrolledProgress = if (showAddressPillOnBrowse && !tabsOpen) {
-        (viewModel.activeWebScrollY.toFloat() / statusInsetPx).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    val statusInsetDpInt = statusInset.value.toInt().coerceAtLeast(0)
     // Crisp, clearly readable 3-stage collapse (Back -> Home|Tabs -> Menu + pill drop).
     val collapseProgress by animateFloatAsState(
         targetValue = if (barsCollapsed) 1f else 0f,
@@ -972,10 +970,8 @@ private fun StriderRoot(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        // Smoothly locked 1:1 to scrollY (no binary animation/snap):
-                                        // at scrollY == 0, site starts cleanly below the solid status bar;
-                                        // as you scroll down, glides behind the fading-in 4dp blur.
-                                        translationY = statusInset.toPx() * (1f - statusScrolledProgress)
+                                        // Keep WebView stationary (translationY = 0f) so Chromium's compositor
+                                        // scroll and touch coordinates NEVER fight each other on slow scrolls.
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
                                     .then(if (webMiuixBackdrop != null && recordWebMiuixBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
@@ -984,6 +980,7 @@ private fun StriderRoot(
                                     BrowserWebView(
                                         tab = activeTab,
                                         viewModel = viewModel,
+                                        statusInsetDp = statusInsetDpInt,
                                         onRequestFileChooser = onRequestFileChooser,
                                         onShowCustomView = { view, cb ->
                                             customVideoView = view
@@ -1043,42 +1040,19 @@ private fun StriderRoot(
                             }
                             // iOS Safari-style status bar attached inside the sliding page layer so the
                             // blurred header slides away WITH the webpage during swipe-back gestures.
+                            // Extracted to a leaf composable reading activeWebScrollY only in graphicsLayer
+                            // with a CONSTANT 4dp RenderEffect (0 recompositions, 0 RenderEffect churn on scroll).
                             if (showAddressPillOnBrowse && !tabsOpen) {
-                                val sp = statusScrolledProgress.coerceIn(0f, 1f)
-                                val statusBlurDp = 4f
-                                val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && sp > 0.01f
-                                val baseTint = if (isDark) Color.Black else surfaceColor
-                                val topAlpha = 1f + ((if (isDark) 0.56f else 0.62f) - 1f) * sp
-                                val midAlpha = 1f + ((if (isDark) 0.22f else 0.26f) - 1f) * sp
-                                if (useLiveStatusBlur) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .fillMaxWidth()
-                                            .height(statusInset + 8.dp)
-                                            .progressiveTextureBlur(
-                                                backdrop = webMiuixBackdrop,
-                                                shape = RectangleShape,
-                                                blurRadius = with(density) { (statusBlurDp * sp).dp.toPx() },
-                                                gradient = ProgressiveBlur.Top,
-                                            )
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    0f to baseTint.copy(alpha = topAlpha),
-                                                    0.65f to baseTint.copy(alpha = midAlpha),
-                                                    1f to Color.Transparent,
-                                                ),
-                                            ),
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .fillMaxWidth()
-                                            .height(statusInset)
-                                            .background(baseTint),
-                                    )
-                                }
+                                WebsiteStatusBarOverlay(
+                                    viewModel = viewModel,
+                                    webMiuixBackdrop = webMiuixBackdrop,
+                                    blurEnabled = s.blurEnabled,
+                                    isDark = isDark,
+                                    surfaceColor = surfaceColor,
+                                    statusInset = statusInset,
+                                    statusInsetPx = statusInsetPx,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                )
                             }
                             if (wp > 0.001f) {
                                 SlidingLeftEdgeShadow(isDark = isDark)
@@ -2623,6 +2597,7 @@ private fun DownloadStartedPopup(
 private fun BrowserWebView(
     tab: TabState,
     viewModel: StriderViewModel,
+    statusInsetDp: Int,
     onRequestFileChooser: (ValueCallback<Array<Uri>>, Intent) -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onHideCustomView: () -> Unit,
@@ -2766,17 +2741,21 @@ private fun BrowserWebView(
                                     wv.evaluateJavascript(AdBlocker.DOCUMENT_START_SHIELD_JS, null)
                                 }
                                 viewModel.injectEarlyAdBlockCosmetics(wv, u)
+                                injectStatusBarTopPadding(wv, statusInsetDp, tab.desktopMode)
                             }
                         }
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
                             super.onPageCommitVisible(view, url)
+                            viewModel.markPageCommitted(tab.id, url ?: view?.url)
+                            view?.let { injectStatusBarTopPadding(it, statusInsetDp, tab.desktopMode) }
                             onPageVisualReady(view, url)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             val u = url ?: return
                             val title = view?.title?.takeIf { it.isNotBlank() } ?: u
+                            viewModel.markPageCommitted(tab.id, u)
                             viewModel.updateTab(tab.id) {
                                 it.copy(
                                     url = u,
@@ -2789,10 +2768,13 @@ private fun BrowserWebView(
                             }
                             viewModel.recordHistory(tab.id, title, u)
                             onPageVisualReady(view, u)
-                            view?.let { viewModel.injectScriptsAndStyles(it, u) }
+                            view?.let {
+                                viewModel.injectScriptsAndStyles(it, u)
+                                injectStatusBarTopPadding(it, statusInsetDp, tab.desktopMode)
+                            }
                             view?.postDelayed({
                                 viewModel.captureTabPreview(tab.id)
-                                viewModel.capturePageSnapshot(tab.id)
+                                viewModel.capturePageSnapshot(tab.id, u, requireCommitted = true)
                             }, 350L)
                         }
 
@@ -2808,8 +2790,10 @@ private fun BrowserWebView(
                                     canGoForward = view?.canGoForward() == true,
                                 )
                             }
-                            if (!isReload && !url.isNullOrBlank()) {
-                                view?.postDelayed({ viewModel.capturePageSnapshot(tab.id) }, 350L)
+                            if (!isReload && !url.isNullOrBlank() && !viewModel.isRecentBackNav(tab.id)) {
+                                view?.postDelayed({
+                                    viewModel.capturePageSnapshot(tab.id, url, requireCommitted = true)
+                                }, 350L)
                             }
                         }
 
@@ -2882,6 +2866,9 @@ private fun BrowserWebView(
             if (tab.url.isNotBlank() && wv.url.isNullOrBlank()) {
                 val headers = if (viewModel.uiState.settings.doNotTrack) mapOf("DNT" to "1") else emptyMap()
                 wv.loadUrl(tab.url, headers)
+            }
+            if (!wv.url.isNullOrBlank()) {
+                injectStatusBarTopPadding(wv, statusInsetDp, tab.desktopMode)
             }
         },
     )
@@ -2972,4 +2959,93 @@ private fun SlidingLeftEdgeShadow(isDark: Boolean) {
             )
         }
     }
+}
+
+/**
+ * Leaf composable for the iOS Safari-style status bar overlay over websites.
+ * - Reads [StriderViewModel.activeWebScrollY] ONLY inside graphicsLayer (0 recompositions of StriderRoot).
+ * - Uses a CONSTANT 4dp Miuix progressiveTextureBlur RenderEffect faded via GPU alpha
+ *   (0 RenderEffect reallocations, 0 shader churn on slow scrolls).
+ */
+@Composable
+private fun WebsiteStatusBarOverlay(
+    viewModel: StriderViewModel,
+    webMiuixBackdrop: LayerBackdrop?,
+    blurEnabled: Boolean,
+    isDark: Boolean,
+    surfaceColor: Color,
+    statusInset: Dp,
+    statusInsetPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val baseTint = if (isDark) Color.Black else surfaceColor
+    val topTargetAlpha = if (isDark) 0.56f else 0.62f
+    val midTargetAlpha = if (isDark) 0.22f else 0.26f
+    val blurRadiusPx = with(density) { 4.dp.toPx() }
+    val scrollFraction = { (viewModel.activeWebScrollY.toFloat() / statusInsetPx).coerceIn(0f, 1f) }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (webMiuixBackdrop != null && blurEnabled) {
+            // Layer 1: Constant 4dp live progressive Gaussian blur, faded in purely on the GPU.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusInset + 8.dp)
+                    .graphicsLayer { alpha = scrollFraction() }
+                    .progressiveTextureBlur(
+                        backdrop = webMiuixBackdrop,
+                        shape = RectangleShape,
+                        blurRadius = blurRadiusPx,
+                        gradient = ProgressiveBlur.Top,
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            0f to baseTint.copy(alpha = topTargetAlpha),
+                            0.65f to baseTint.copy(alpha = midTargetAlpha),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
+            // Layer 2: Solid bar at scrollY == 0, faded out purely on the GPU as the page scrolls under.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusInset)
+                    .graphicsLayer { alpha = 1f - scrollFraction() }
+                    .background(baseTint),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusInset)
+                    .background(baseTint),
+            )
+        }
+    }
+}
+
+private fun injectStatusBarTopPadding(
+    webView: WebView,
+    statusInsetDp: Int,
+    desktopMode: Boolean,
+) {
+    val padPx = if (desktopMode || statusInsetDp <= 0) 0 else statusInsetDp
+    val js = """
+        (function(){
+          var d=document,h=d.documentElement||d.head;
+          if(!h)return;
+          var id='__strider_status_pad';
+          var st=d.getElementById(id);
+          var css=${padPx}>0?'html{padding-top:${padPx}px!important;}':'';
+          if(st){if(st.textContent!==css)st.textContent=css;return;}
+          if(!css)return;
+          st=d.createElement('style');
+          st.id=id;
+          st.textContent=css;
+          (d.head||h).appendChild(st);
+        })();
+    """.trimIndent()
+    webView.evaluateJavascript(js, null)
 }

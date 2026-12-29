@@ -58,6 +58,18 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val lastPreviewKeys = mutableMapOf<String, String>()
     private val historySnapshots = mutableMapOf<String, LinkedHashMap<String, ImageBitmap>>()
     private val tabScrollY = mutableMapOf<String, Int>()
+    private val lastBackNavAtMs = mutableMapOf<String, Long>()
+    private val lastCommittedUrl = mutableMapOf<String, String>()
+
+    fun markPageCommitted(tabId: String, url: String?) {
+        val clean = url?.takeIf { it.isNotBlank() && it != "about:blank" } ?: return
+        lastCommittedUrl[tabId] = clean
+    }
+
+    fun isRecentBackNav(tabId: String): Boolean {
+        val ts = lastBackNavAtMs[tabId] ?: return false
+        return (System.currentTimeMillis() - ts) < 1200L
+    }
 
     var activeWebScrollY by mutableIntStateOf(0)
         private set
@@ -166,9 +178,14 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun getTabZoomSnapshot(tabId: String): ImageBitmap? {
         val wv = webViews[tabId]
+        val list = runCatching { wv?.copyBackForwardList() }.getOrNull()
+        val currIdx = list?.currentIndex ?: -1
         val liveUrl = wv?.url?.takeIf { it.isNotBlank() && it != "about:blank" }
         val snapMap = historySnapshots[tabId]
         if (liveUrl != null && snapMap != null) {
+            if (currIdx >= 0) {
+                snapMap["$currIdx:$liveUrl"]?.let { return it }
+            }
             snapMap[liveUrl]?.let { return it }
             snapMap[liveUrl.substringBefore('#')]?.let { return it }
         }
@@ -183,12 +200,24 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun getPreviousPageSnapshot(tabId: String): ImageBitmap? {
-        val prevUrl = getPreviousPageUrl(tabId) ?: return null
+        val wv = webViews[tabId] ?: return null
+        val list = runCatching { wv.copyBackForwardList() }.getOrNull() ?: return null
+        val prevIdx = list.currentIndex - 1
+        if (prevIdx < 0) return null
+        val prevUrl = list.getItemAtIndex(prevIdx)?.url?.takeIf { it.isNotBlank() && it != "about:blank" } ?: return null
+        val currUrl = list.getItemAtIndex(list.currentIndex)?.url
         val map = historySnapshots[tabId] ?: return null
-        return map[prevUrl] ?: map[prevUrl.substringBefore('#')]
+        // 1. Exact history-slot key prevents hash/redirect/SPA entries from returning current page pixels.
+        map["$prevIdx:$prevUrl"]?.let { return it }
+        // 2. URL fallback only when strictly distinct from the current page URL.
+        if (prevUrl != currUrl && prevUrl.substringBefore('#') != currUrl?.substringBefore('#')) {
+            map[prevUrl]?.let { return it }
+            map[prevUrl.substringBefore('#')]?.let { return it }
+        }
+        return null
     }
 
-    fun capturePageSnapshot(tabId: String, urlOverride: String? = null) {
+    fun capturePageSnapshot(tabId: String, urlOverride: String? = null, requireCommitted: Boolean = false) {
         val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
         if (tab.isStartPage) return
         val wv = webViews[tabId] ?: return
@@ -197,6 +226,12 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         if (urlOverride != null && liveUrl.substringBefore('#') != urlOverride.substringBefore('#')) {
             return
         }
+        // Guard against capturing the outgoing page right after goBack()/goForward() before the new page paints.
+        if (requireCommitted && lastCommittedUrl[tabId]?.substringBefore('#') != liveUrl.substringBefore('#')) {
+            return
+        }
+        val list = runCatching { wv.copyBackForwardList() }.getOrNull()
+        val currIdx = list?.currentIndex ?: -1
         val keyUrl = liveUrl
         val w = wv.width
         val h = wv.height
@@ -218,16 +253,21 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             val map = historySnapshots.getOrPut(tabId) {
-                object : LinkedHashMap<String, ImageBitmap>(10, 0.75f, true) {
+                object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {
                     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
-                        return size > 10
+                        return size > 16
                     }
                 }
             }
-            map[keyUrl] = bmp.asImageBitmap()
+            val img = bmp.asImageBitmap()
+            if (currIdx >= 0) {
+                map["$currIdx:$keyUrl"] = img
+            }
+            map[keyUrl] = img
             val baseKey = keyUrl.substringBefore('#')
-            if (baseKey != keyUrl) {
-                map[baseKey] = bmp.asImageBitmap()
+            // Only populate base URL key if it is not already stored for a different hash/page.
+            if (baseKey != keyUrl && !map.containsKey(baseKey)) {
+                map[baseKey] = img
             }
             previewVersion++
         }
@@ -531,6 +571,8 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         tabPreviews.remove(tabId)
         lastPreviewKeys.remove(tabId)
         historySnapshots.remove(tabId)
+        lastCommittedUrl.remove(tabId)
+        lastBackNavAtMs.remove(tabId)
         deletePreviewFile(tabId)
         previewVersion++
         webViews.remove(tabId)?.let { wv ->
@@ -672,6 +714,8 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         val wv = webViews[tab.id]
         if (wv != null && wv.canGoBack()) {
             capturePageSnapshot(tab.id)
+            lastBackNavAtMs[tab.id] = System.currentTimeMillis()
+            lastCommittedUrl.remove(tab.id)
             wv.goBack()
             return true
         }
