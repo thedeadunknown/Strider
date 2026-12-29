@@ -295,6 +295,7 @@ fun DownloadsScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = "Search downloads...",
+                            autoFocus = true,
                         )
                     }
                 }

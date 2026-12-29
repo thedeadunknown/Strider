@@ -38,11 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -624,8 +627,18 @@ fun StriderInputBox(
     placeholder: String,
     singleLine: Boolean = true,
     minHeight: Dp = 44.dp,
+    autoFocus: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    if (autoFocus) {
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(80L)
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -652,7 +665,8 @@ fun StriderInputBox(
             cursorBrush = SolidColor(colorScheme.primary),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (singleLine) Dp.Unspecified else minHeight),
+                .height(if (singleLine) Dp.Unspecified else minHeight)
+                .then(if (autoFocus) Modifier.focusRequester(focusRequester) else Modifier),
         )
     }
 }

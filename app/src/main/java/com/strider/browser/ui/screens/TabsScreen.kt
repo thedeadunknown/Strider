@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +105,10 @@ fun TabsScreen(
                 it.url.contains(q, ignoreCase = true) ||
                 it.host.contains(q, ignoreCase = true)
         }
+    }
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) listState.animateScrollToItem(0)
     }
 
     // Observe preview updates so thumbnails appear immediately once captured.
@@ -247,6 +252,7 @@ fun TabsScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = "Search open tabs...",
+                            autoFocus = true,
                         )
                     }
                 }
