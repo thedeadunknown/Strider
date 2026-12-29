@@ -61,7 +61,9 @@ import com.strider.browser.data.StriderDownloader
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.DownloadItem
 import com.strider.browser.model.DownloadStatus
+import androidx.compose.runtime.LaunchedEffect
 import com.strider.browser.ui.components.NoticeCard
+import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
@@ -82,7 +84,6 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 fun DownloadsScreen(
@@ -272,53 +273,57 @@ fun DownloadsScreen(
         }
     }
 
-    if (addUrlDialogOpen) {
-        var urlText by remember { mutableStateOf("") }
-        WindowDialog(
-            show = true,
-            title = "New download",
-            onDismissRequest = { addUrlDialogOpen = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StriderInputBox(
-                    value = urlText,
-                    onValueChange = { urlText = it },
-                    placeholder = "https://example.com/file.zip",
+    var urlText by remember { mutableStateOf("") }
+    LaunchedEffect(addUrlDialogOpen) { if (addUrlDialogOpen) urlText = "" }
+    StriderGlassDialog(
+        show = addUrlDialogOpen,
+        title = "New download",
+        backdrop = backdrop,
+        onDismissRequest = { addUrlDialogOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            StriderInputBox(
+                value = urlText,
+                onValueChange = { urlText = it },
+                placeholder = "https://example.com/file.zip",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "Cancel",
+                    onClick = { addUrlDialogOpen = false },
+                    modifier = Modifier.weight(1f),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(
-                        text = "Cancel",
-                        onClick = { addUrlDialogOpen = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "Download",
-                        onClick = {
-                            val trimmed = urlText.trim()
-                            if (trimmed.isNotEmpty()) {
-                                haptics.confirm()
-                                viewModel.startDownloadFromUrl(trimmed)
-                            }
-                            addUrlDialogOpen = false
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                TextButton(
+                    text = "Download",
+                    onClick = {
+                        val trimmed = urlText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            haptics.confirm()
+                            viewModel.startDownloadFromUrl(trimmed)
+                        }
+                        addUrlDialogOpen = false
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 
-    deleteTarget?.let { target ->
-        WindowDialog(
-            show = true,
-            title = "Remove download?",
-            summary = target.fileName,
-            onDismissRequest = { deleteTarget = null },
-        ) {
+    var lastDeleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    LaunchedEffect(deleteTarget) { if (deleteTarget != null) lastDeleteTarget = deleteTarget }
+    StriderGlassDialog(
+        show = deleteTarget != null,
+        title = "Remove download?",
+        summary = lastDeleteTarget?.fileName,
+        backdrop = backdrop,
+        onDismissRequest = { deleteTarget = null },
+    ) {
+        val target = lastDeleteTarget
+        if (target != null) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -46,6 +46,8 @@ import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.Shortcut
 import com.strider.browser.ui.components.HeroTone
 import com.strider.browser.ui.components.NoticeCard
+import androidx.compose.runtime.LaunchedEffect
+import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.StriderHeroCard
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
@@ -58,12 +60,12 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -304,23 +306,27 @@ fun StartPageScreen(
         }
     }
 
-    if (addDialogOpen) {
-        AddShortcutDialog(
-            onDismiss = { addDialogOpen = false },
-            onAdd = { title, url ->
-                viewModel.addShortcut(title, url)
-                addDialogOpen = false
-            },
-        )
-    }
+    AddShortcutDialog(
+        show = addDialogOpen,
+        backdrop = backdrop,
+        onDismiss = { addDialogOpen = false },
+        onAdd = { title, url ->
+            viewModel.addShortcut(title, url)
+            addDialogOpen = false
+        },
+    )
 
-    deleteCandidate?.let { target ->
-        WindowDialog(
-            show = true,
-            title = "Remove shortcut?",
-            summary = "${target.title} (${target.url})",
-            onDismissRequest = { deleteCandidate = null },
-        ) {
+    var lastDeleteCandidate by remember { mutableStateOf<Shortcut?>(null) }
+    LaunchedEffect(deleteCandidate) { if (deleteCandidate != null) lastDeleteCandidate = deleteCandidate }
+    StriderGlassDialog(
+        show = deleteCandidate != null,
+        title = "Remove shortcut?",
+        summary = lastDeleteCandidate?.let { "${it.title} (${it.url})" },
+        backdrop = backdrop,
+        onDismissRequest = { deleteCandidate = null },
+    ) {
+        val target = lastDeleteCandidate
+        if (target != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -347,16 +353,25 @@ fun StartPageScreen(
 
 @Composable
 private fun AddShortcutDialog(
+    show: Boolean,
+    backdrop: LayerBackdrop?,
     onDismiss: () -> Unit,
     onAdd: (title: String, url: String) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    LaunchedEffect(show) {
+        if (show) {
+            title = ""
+            url = ""
+        }
+    }
 
-    WindowDialog(
-        show = true,
+    StriderGlassDialog(
+        show = show,
         title = "Add shortcut",
         summary = "Pin a website to Strider's start page.",
+        backdrop = backdrop,
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -167,6 +167,7 @@ import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.ui.components.LiquidGlassPill
 import com.strider.browser.ui.components.LocalPageBackdrop
 import com.strider.browser.ui.components.PredictiveBackScreen
+import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.StriderPageMotion
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
@@ -201,7 +202,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 private data class NavTab(
     val label: String,
@@ -1904,16 +1904,20 @@ private fun StriderRoot(
         }
     }
 
-    pendingSsl?.let { ssl ->
-        WindowDialog(
-            show = true,
-            title = "Connection not private",
-            summary = "The SSL certificate for ${ssl.host} could not be verified. Continuing may expose your data.",
-            onDismissRequest = {
-                ssl.handler.cancel()
-                pendingSsl = null
-            },
-        ) {
+    var lastPendingSsl by remember { mutableStateOf<PendingSslError?>(null) }
+    LaunchedEffect(pendingSsl) { if (pendingSsl != null) lastPendingSsl = pendingSsl }
+    StriderGlassDialog(
+        show = pendingSsl != null,
+        title = "Connection not private",
+        summary = lastPendingSsl?.let { "The SSL certificate for ${it.host} could not be verified. Continuing may expose your data." },
+        backdrop = activeMiuixBackdrop,
+        onDismissRequest = {
+            lastPendingSsl?.handler?.cancel()
+            pendingSsl = null
+        },
+    ) {
+        val ssl = lastPendingSsl
+        if (ssl != null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButton(
                     text = "Go back",

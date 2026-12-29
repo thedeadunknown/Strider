@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.strider.browser.model.ScriptType
 import com.strider.browser.model.UserScript
+import androidx.compose.runtime.LaunchedEffect
+import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
@@ -53,6 +55,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -62,7 +65,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 fun ScriptsScreen(
@@ -211,22 +213,24 @@ fun ScriptsScreen(
         }
     }
 
-    if (dialogOpen) {
-        ScriptEditorDialog(
-            initial = editing,
-            onDismiss = { dialogOpen = false },
-            onSave = {
-                haptics.confirm()
-                viewModel.saveScript(it)
-                dialogOpen = false
-            },
-        )
-    }
+    ScriptEditorDialog(
+        show = dialogOpen,
+        initial = editing,
+        backdrop = backdrop,
+        onDismiss = { dialogOpen = false },
+        onSave = {
+            haptics.confirm()
+            viewModel.saveScript(it)
+            dialogOpen = false
+        },
+    )
 }
 
 @Composable
 private fun ScriptEditorDialog(
+    show: Boolean,
     initial: UserScript?,
+    backdrop: LayerBackdrop?,
     onDismiss: () -> Unit,
     onSave: (UserScript) -> Unit,
 ) {
@@ -235,11 +239,20 @@ private fun ScriptEditorDialog(
     var host by remember { mutableStateOf(initial?.hostPattern ?: "*") }
     var type by remember { mutableStateOf(initial?.type ?: ScriptType.CSS) }
     var code by remember { mutableStateOf(initial?.code ?: "") }
+    LaunchedEffect(show, initial?.id) {
+        if (show) {
+            name = initial?.name ?: ""
+            host = initial?.hostPattern ?: "*"
+            type = initial?.type ?: ScriptType.CSS
+            code = initial?.code ?: ""
+        }
+    }
 
-    WindowDialog(
-        show = true,
+    StriderGlassDialog(
+        show = show,
         title = if (initial == null) "New script" else "Edit script",
         summary = "Matches subdomains too. Use * to run everywhere.",
+        backdrop = backdrop,
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

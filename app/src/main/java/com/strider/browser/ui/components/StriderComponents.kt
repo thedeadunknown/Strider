@@ -3,9 +3,15 @@ package com.strider.browser.ui.components
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +20,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,9 +40,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +67,8 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
@@ -439,4 +455,140 @@ class AppHaptics(private val view: View) {
 fun rememberAppHaptics(): AppHaptics {
     val view = LocalView.current
     return remember(view) { AppHaptics(view) }
+}
+
+/**
+ * Glass dialog matching BrowserMenuSheet's frosted Miuix blur and hairline border,
+ * with smooth open AND close animations and reliable Back gesture dismissal.
+ * Keep this composable mounted and toggle [show] so the closing animation always plays.
+ */
+@Composable
+fun StriderGlassDialog(
+    show: Boolean,
+    title: String,
+    summary: String? = null,
+    backdrop: LayerBackdrop? = null,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val density = LocalDensity.current
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(show) {
+        if (show) {
+            progress.animateTo(1f, GlassMotion.arcBounds(true))
+        } else if (progress.value > 0f) {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    // Intercept system back button / back gesture cleanly while dialog is open.
+    BackHandler(enabled = show) {
+        onDismissRequest()
+    }
+
+    val p = progress.value
+    if (!show && p <= 0.001f) return
+
+    val dialogShape = RoundedCornerShape(28.dp)
+    val blurPx = with(density) { 24.dp.toPx() }
+    val fillColor = if (backdrop != null) {
+        colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.80f)
+    } else {
+        colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.96f else 0.98f)
+    }
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color.Black.copy(alpha = 0.09f)
+    }
+    val scrimAlpha = (if (isDark) 0.44f else 0.24f) * p.coerceIn(0f, 1f)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Dim scrim behind dialog
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = scrimAlpha))
+                .clickable(
+                    enabled = show,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismissRequest,
+                ),
+        )
+        // Centered-bottom blurred & bordered glass dialog card
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val clamped = p.coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        val sc = 0.90f + 0.10f * clamped
+                        scaleX = sc
+                        scaleY = sc
+                        translationY = 20.dp.toPx() * (1f - clamped)
+                        alpha = clamped
+                    }
+                    .then(
+                        if (backdrop != null) {
+                            Modifier.textureBlur(
+                                backdrop = backdrop,
+                                shape = dialogShape,
+                                blurRadius = blurPx,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(dialogShape)
+                    .background(fillColor)
+                    .border(1.dp, borderColor, dialogShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!summary.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = summary,
+                            fontSize = 13.5.sp,
+                            color = colorScheme.onSurfaceVariantSummary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    content()
+                }
+            }
+        }
+    }
 }

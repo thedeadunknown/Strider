@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WebAssetOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.SearchEngine
 import com.strider.browser.model.UserAgentPreset
 import com.strider.browser.ui.components.NoticeCard
+import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
@@ -71,7 +73,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 fun SettingsScreen(
@@ -560,130 +561,129 @@ fun SettingsScreen(
         }
     }
 
-    if (homepageDialogOpen) {
-        var value by remember { mutableStateOf(s.customHomepage) }
-        WindowDialog(
-            show = true,
-            title = "Custom homepage",
-            summary = "Leave blank to use Strider Start Page.",
-            onDismissRequest = { homepageDialogOpen = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StriderInputBox(value = value, onValueChange = { value = it }, placeholder = "https://example.com")
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(text = "Cancel", onClick = { homepageDialogOpen = false }, modifier = Modifier.weight(1f))
-                    TextButton(
-                        text = "Save",
-                        onClick = {
-                            viewModel.setCustomHomepage(value)
-                            homepageDialogOpen = false
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-
-    if (searchUrlDialogOpen) {
-        var value by remember { mutableStateOf(s.customSearchUrl) }
-        WindowDialog(
-            show = true,
-            title = "Custom search URL",
-            summary = "Use %s where the search query goes.",
-            onDismissRequest = { searchUrlDialogOpen = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StriderInputBox(value = value, onValueChange = { value = it }, placeholder = "https://searx.be/search?q=%s")
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(text = "Cancel", onClick = { searchUrlDialogOpen = false }, modifier = Modifier.weight(1f))
-                    TextButton(
-                        text = "Save",
-                        onClick = {
-                            viewModel.setCustomSearchUrl(value)
-                            searchUrlDialogOpen = false
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-
-    if (customUaDialogOpen) {
-        var value by remember { mutableStateOf(s.customUserAgent) }
-        WindowDialog(
-            show = true,
-            title = "Custom User-Agent",
-            summary = "Sent by WebView when User agent is set to Custom.",
-            onDismissRequest = { customUaDialogOpen = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StriderInputBox(value = value, onValueChange = { value = it }, placeholder = "Mozilla/5.0 ...", singleLine = false, minHeight = 84.dp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(text = "Cancel", onClick = { customUaDialogOpen = false }, modifier = Modifier.weight(1f))
-                    TextButton(
-                        text = "Save",
-                        onClick = {
-                            viewModel.setCustomUserAgent(value)
-                            customUaDialogOpen = false
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-
-    if (blockHostDialogOpen) {
-        var value by remember { mutableStateOf("") }
-        WindowDialog(
-            show = true,
-            title = "Custom blocked domains",
-            summary = if (s.customBlockHosts.isEmpty()) "Block any extra domain or subdomain." else s.customBlockHosts.joinToString(", "),
-            onDismissRequest = { blockHostDialogOpen = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StriderInputBox(value = value, onValueChange = { value = it }, placeholder = "ads.example.com")
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(text = "Close", onClick = { blockHostDialogOpen = false }, modifier = Modifier.weight(1f))
-                    TextButton(
-                        text = "Add",
-                        onClick = {
-                            viewModel.addCustomBlockHost(value)
-                            value = ""
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-
-    if (clearDataConfirmOpen) {
-        WindowDialog(
-            show = true,
-            title = "Clear browsing data?",
-            summary = "Removes cookies, cache, site storage, and browsing history.",
-            onDismissRequest = { clearDataConfirmOpen = false },
-        ) {
+    var homepageValue by remember { mutableStateOf(s.customHomepage) }
+    LaunchedEffect(homepageDialogOpen) { if (homepageDialogOpen) homepageValue = s.customHomepage }
+    StriderGlassDialog(
+        show = homepageDialogOpen,
+        title = "Custom homepage",
+        summary = "Leave blank to use Strider Start Page.",
+        backdrop = backdrop,
+        onDismissRequest = { homepageDialogOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StriderInputBox(value = homepageValue, onValueChange = { homepageValue = it }, placeholder = "https://example.com")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(text = "Cancel", onClick = { clearDataConfirmOpen = false }, modifier = Modifier.weight(1f))
+                TextButton(text = "Cancel", onClick = { homepageDialogOpen = false }, modifier = Modifier.weight(1f))
                 TextButton(
-                    text = "Clear",
+                    text = "Save",
                     onClick = {
-                        haptics.confirm()
-                        viewModel.clearBrowsingData(includeHistory = true)
-                        clearDataConfirmOpen = false
+                        viewModel.setCustomHomepage(homepageValue)
+                        homepageDialogOpen = false
                     },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+    }
+
+    var searchUrlValue by remember { mutableStateOf(s.customSearchUrl) }
+    LaunchedEffect(searchUrlDialogOpen) { if (searchUrlDialogOpen) searchUrlValue = s.customSearchUrl }
+    StriderGlassDialog(
+        show = searchUrlDialogOpen,
+        title = "Custom search URL",
+        summary = "Use %s where the search query goes.",
+        backdrop = backdrop,
+        onDismissRequest = { searchUrlDialogOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StriderInputBox(value = searchUrlValue, onValueChange = { searchUrlValue = it }, placeholder = "https://searx.be/search?q=%s")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(text = "Cancel", onClick = { searchUrlDialogOpen = false }, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "Save",
+                    onClick = {
+                        viewModel.setCustomSearchUrl(searchUrlValue)
+                        searchUrlDialogOpen = false
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
+    var customUaValue by remember { mutableStateOf(s.customUserAgent) }
+    LaunchedEffect(customUaDialogOpen) { if (customUaDialogOpen) customUaValue = s.customUserAgent }
+    StriderGlassDialog(
+        show = customUaDialogOpen,
+        title = "Custom User-Agent",
+        summary = "Sent by WebView when User agent is set to Custom.",
+        backdrop = backdrop,
+        onDismissRequest = { customUaDialogOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StriderInputBox(value = customUaValue, onValueChange = { customUaValue = it }, placeholder = "Mozilla/5.0 ...", singleLine = false, minHeight = 84.dp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(text = "Cancel", onClick = { customUaDialogOpen = false }, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "Save",
+                    onClick = {
+                        viewModel.setCustomUserAgent(customUaValue)
+                        customUaDialogOpen = false
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
+    var blockHostValue by remember { mutableStateOf("") }
+    LaunchedEffect(blockHostDialogOpen) { if (blockHostDialogOpen) blockHostValue = "" }
+    StriderGlassDialog(
+        show = blockHostDialogOpen,
+        title = "Custom blocked domains",
+        summary = if (s.customBlockHosts.isEmpty()) "Block any extra domain or subdomain." else s.customBlockHosts.joinToString(", "),
+        backdrop = backdrop,
+        onDismissRequest = { blockHostDialogOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StriderInputBox(value = blockHostValue, onValueChange = { blockHostValue = it }, placeholder = "ads.example.com")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(text = "Close", onClick = { blockHostDialogOpen = false }, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "Add",
+                    onClick = {
+                        viewModel.addCustomBlockHost(blockHostValue)
+                        blockHostValue = ""
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
+    StriderGlassDialog(
+        show = clearDataConfirmOpen,
+        title = "Clear browsing data?",
+        summary = "Removes cookies, cache, site storage, and browsing history.",
+        backdrop = backdrop,
+        onDismissRequest = { clearDataConfirmOpen = false },
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(text = "Cancel", onClick = { clearDataConfirmOpen = false }, modifier = Modifier.weight(1f))
+            TextButton(
+                text = "Clear",
+                onClick = {
+                    haptics.confirm()
+                    viewModel.clearBrowsingData(includeHistory = true)
+                    clearDataConfirmOpen = false
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

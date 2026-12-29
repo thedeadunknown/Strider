@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.strider.browser.model.BrowserUiState
+import androidx.compose.runtime.LaunchedEffect
+import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
@@ -66,7 +68,6 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 fun LibraryScreen(
@@ -282,36 +283,41 @@ fun LibraryScreen(
         }
     }
 
-    if (addBookmarkOpen) {
-        var title by remember { mutableStateOf(state.activeTab.title.takeUnless { state.activeTab.isStartPage } ?: "") }
-        var url by remember { mutableStateOf(state.activeTab.url) }
-        WindowDialog(
-            show = true,
-            title = "Add bookmark",
-            summary = "Save a page to your library.",
-            onDismissRequest = { addBookmarkOpen = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StriderInputBox(value = title, onValueChange = { title = it }, placeholder = "Title")
-                StriderInputBox(value = url, onValueChange = { url = it }, placeholder = "https://example.com")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(text = "Cancel", onClick = { addBookmarkOpen = false }, modifier = Modifier.weight(1f))
-                    TextButton(
-                        text = "Save",
-                        onClick = {
-                            if (url.isNotBlank()) {
-                                haptics.confirm()
-                                viewModel.addBookmark(title, url)
-                                addBookmarkOpen = false
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+    var bookmarkTitle by remember { mutableStateOf("") }
+    var bookmarkUrl by remember { mutableStateOf("") }
+    LaunchedEffect(addBookmarkOpen) {
+        if (addBookmarkOpen) {
+            bookmarkTitle = state.activeTab.title.takeUnless { state.activeTab.isStartPage } ?: ""
+            bookmarkUrl = state.activeTab.url
+        }
+    }
+    StriderGlassDialog(
+        show = addBookmarkOpen,
+        title = "Add bookmark",
+        summary = "Save a page to your library.",
+        backdrop = backdrop,
+        onDismissRequest = { addBookmarkOpen = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StriderInputBox(value = bookmarkTitle, onValueChange = { bookmarkTitle = it }, placeholder = "Title")
+            StriderInputBox(value = bookmarkUrl, onValueChange = { bookmarkUrl = it }, placeholder = "https://example.com")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(text = "Cancel", onClick = { addBookmarkOpen = false }, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = "Save",
+                    onClick = {
+                        if (bookmarkUrl.isNotBlank()) {
+                            haptics.confirm()
+                            viewModel.addBookmark(bookmarkTitle, bookmarkUrl)
+                            addBookmarkOpen = false
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
