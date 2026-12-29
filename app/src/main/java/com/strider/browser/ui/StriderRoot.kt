@@ -193,7 +193,9 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -657,6 +659,8 @@ private fun StriderRoot(
     val isWebTabActive = !state.activeTab.isStartPage
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
     val recordMenuBackdrop = state.menuSheetOpen
+    val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && s.blurEnabled && !isZoomAnimating
+    val recordWebMiuixBackdrop = recordMenuBackdrop || (recordWebStatusBlur && viewModel.activeWebScrolled)
     // NEVER pass navGlassBackdrop to FloatingAddressPill: it lives inside navGlassBackdrop,
     // which causes infinite recursive RenderNode drawing during exit animations.
     val activeGlassBackdrop = if (showAddressPillOnBrowse && !isZoomAnimating) pageSceneBackdrop else null
@@ -971,7 +975,7 @@ private fun StriderRoot(
                                         translationY = statusInset.toPx() * (1f - statusScrolledProgress)
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
-                                    .then(if (webMiuixBackdrop != null && recordMenuBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
+                                    .then(if (webMiuixBackdrop != null && recordWebMiuixBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                             ) {
                                 key(activeTab.id) {
                                     BrowserWebView(
@@ -1209,46 +1213,31 @@ private fun StriderRoot(
         // Close pageSceneBackdrop wrapper before FloatingAddressPill & progressive status bar overlays
         }
 
-        // Status bar backdrop over websites:
+        // iOS Safari-style status bar over websites:
         // - At top of website (scrollY == 0): solid black/surface bar (site starts right below it).
-        // - Once user scrolls down: transitions smoothly to ONE borderless live-blurred strip
-        //   (highlight = null, shadow = null -> zero white lines!) scaled by the Blur Intensity slider.
+        // - Once user scrolls down: true continuous vertical Gaussian progressive blur via Miuix
+        //   progressiveTextureBlur (zero lines, zero rims), scaled live by the Blur Intensity slider.
         if (showAddressPillOnBrowse && !tabsOpen) {
             val sp = statusScrolledProgress.coerceIn(0f, 1f)
-            val statusBlurDp = (s.blurIntensity * 2.5f + 14f).coerceIn(18f, 52f)
-            val useLiveStatusBlur = s.blurEnabled && !isZoomAnimating && sp > 0.01f
+            val statusBlurDp = (s.blurIntensity * 2.5f + 16f).coerceIn(20f, 56f)
+            val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && !isZoomAnimating && sp > 0.01f
             val baseTint = if (isDark) Color.Black else surfaceColor
-            if (useLiveStatusBlur) {
+            if (useLiveStatusBlur && webMiuixBackdrop != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(statusInset + 6.dp)
-                        .drawBackdrop(
-                            backdrop = pageSceneBackdrop,
-                            shape = { RectangleShape },
-                            highlight = { null },
-                            shadow = { null },
-                            effects = {
-                                vibrancy()
-                                blur((statusBlurDp * sp).dp.toPx())
-                            },
-                            onDrawSurface = {
-                                val topAlpha = 1f - (1f - (if (isDark) 0.46f else 0.50f)) * sp
-                                drawRect(baseTint.copy(alpha = topAlpha))
-                            },
-                        ),
-                )
-                // Tiny borderless gradient lip below the blurred bar so the edge blends seamlessly.
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = statusInset + 6.dp)
-                        .fillMaxWidth()
-                        .height(14.dp)
+                        .height(statusInset + 32.dp)
+                        .progressiveTextureBlur(
+                            backdrop = webMiuixBackdrop,
+                            shape = RectangleShape,
+                            blurRadius = with(density) { (statusBlurDp * sp).dp.toPx() },
+                            gradient = ProgressiveBlur.Top,
+                        )
                         .background(
                             Brush.verticalGradient(
-                                0f to baseTint.copy(alpha = (if (isDark) 0.28f else 0.30f) * sp),
+                                0f to baseTint.copy(alpha = 1f - (1f - (if (isDark) 0.58f else 0.64f)) * sp),
+                                0.58f to baseTint.copy(alpha = (if (isDark) 0.28f else 0.30f) * sp),
                                 1f to Color.Transparent,
                             ),
                         ),
