@@ -458,8 +458,8 @@ fun rememberAppHaptics(): AppHaptics {
 }
 
 /**
- * Glass dialog matching BrowserMenuSheet's frosted Miuix blur and hairline border,
- * with smooth open AND close animations and reliable Back gesture dismissal.
+ * Glass dialog matching BrowserMenuSheet's frosted Miuix blur, with smooth
+ * slide-up / slide-down animations and reliable Back gesture dismissal.
  * Keep this composable mounted and toggle [show] so the closing animation always plays.
  */
 @Composable
@@ -471,15 +471,31 @@ fun StriderGlassDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    if (!show) return
-
     val isDark = LocalIsDarkTheme.current
     val density = LocalDensity.current
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(show) {
+        if (show) {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+            )
+        } else if (progress.value > 0f) {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            )
+        }
+    }
 
     // Intercept system back button / back gesture cleanly while dialog is open.
-    BackHandler(enabled = true) {
+    BackHandler(enabled = show) {
         onDismissRequest()
     }
+
+    val p = progress.value
+    if (!show && p <= 0.001f) return
 
     val dialogShape = RoundedCornerShape(28.dp)
     val blurPx = with(density) { 24.dp.toPx() }
@@ -488,7 +504,7 @@ fun StriderGlassDialog(
     } else {
         colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.96f else 0.98f)
     }
-    val scrimAlpha = if (isDark) 0.44f else 0.24f
+    val scrimAlpha = (if (isDark) 0.44f else 0.24f) * p.coerceIn(0f, 1f)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dim scrim behind dialog
@@ -497,12 +513,13 @@ fun StriderGlassDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
+                    enabled = show,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismissRequest,
                 ),
         )
-        // Centered-bottom blurred dialog card
+        // Bottom-anchored blurred dialog card that slides up on open and down on close
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -516,6 +533,10 @@ fun StriderGlassDialog(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        val travel = size.height + 64.dp.toPx()
+                        translationY = travel * (1f - p.coerceIn(0f, 1f))
+                    }
                     .then(
                         if (backdrop != null) {
                             Modifier.textureBlur(
