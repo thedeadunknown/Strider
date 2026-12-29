@@ -57,6 +57,20 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val tabPreviews = mutableMapOf<String, ImageBitmap>()
     private val lastPreviewKeys = mutableMapOf<String, String>()
     private val historySnapshots = mutableMapOf<String, LinkedHashMap<String, ImageBitmap>>()
+    private val tabScrollY = mutableMapOf<String, Int>()
+
+    var activeWebScrolled by mutableStateOf(false)
+        private set
+
+    fun setTabScrollY(tabId: String, scrollY: Int) {
+        tabScrollY[tabId] = scrollY
+        if (tabId == uiState.activeTabId) {
+            val scrolled = scrollY > 12
+            if (activeWebScrolled != scrolled) {
+                activeWebScrolled = scrolled
+            }
+        }
+    }
 
     var previewVersion by mutableIntStateOf(0)
         private set
@@ -489,6 +503,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
+        if (select) activeWebScrolled = false
         persistTabsIfEnabled()
         return tab.id
     }
@@ -501,6 +516,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
+        activeWebScrolled = (tabScrollY[tabId] ?: (webViews[tabId]?.scrollY ?: 0)) > 12
         persistTabsIfEnabled()
     }
 

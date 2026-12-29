@@ -678,6 +678,11 @@ private fun StriderRoot(
         !state.addressEditorOpen &&
         !state.menuSheetOpen
     val barsCollapsed = canCollapseBottomBars && state.barsHiddenByScroll
+    val statusScrolledProgress by animateFloatAsState(
+        targetValue = if (showAddressPillOnBrowse && !tabsOpen && viewModel.activeWebScrolled) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "statusScrolledProgress",
+    )
     // Crisp, clearly readable 3-stage collapse (Back -> Home|Tabs -> Menu + pill drop).
     val collapseProgress by animateFloatAsState(
         targetValue = if (barsCollapsed) 1f else 0f,
@@ -960,7 +965,12 @@ private fun StriderRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .graphicsLayer {
+                                        // At scrollY == 0, website starts cleanly below the solid status bar;
+                                        // on scroll down, glides smoothly up behind the live blurred status bar.
+                                        translationY = statusInset.toPx() * (1f - statusScrolledProgress)
+                                        compositingStrategy = CompositingStrategy.Offscreen
+                                    }
                                     .then(if (webMiuixBackdrop != null && recordMenuBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
                             ) {
                                 key(activeTab.id) {
@@ -1199,56 +1209,57 @@ private fun StriderRoot(
         // Close pageSceneBackdrop wrapper before FloatingAddressPill & progressive status bar overlays
         }
 
-        // Real live progressive blur behind status bar icons over edge-to-edge websites.
-        // Uses stacked drawBackdrop bands directly (no outer Offscreen/DstIn wrapper, which breaks
-        // RenderNode backdrop sampling) so it renders the exact same live blur as FloatingAddressPill.
+        // Status bar backdrop over websites:
+        // - At top of website (scrollY == 0): solid black/surface bar (site starts right below it).
+        // - Once user scrolls down: transitions smoothly to ONE borderless live-blurred strip
+        //   (highlight = null, shadow = null -> zero white lines!) scaled by the Blur Intensity slider.
         if (showAddressPillOnBrowse && !tabsOpen) {
+            val sp = statusScrolledProgress.coerceIn(0f, 1f)
             val statusBlurDp = (s.blurIntensity * 2.5f + 14f).coerceIn(18f, 52f)
-            val useLiveStatusBlur = s.blurEnabled && !isZoomAnimating
-            val baseTint = surfaceColor
+            val useLiveStatusBlur = s.blurEnabled && !isZoomAnimating && sp > 0.01f
+            val baseTint = if (isDark) Color.Black else surfaceColor
             if (useLiveStatusBlur) {
-                val bands = listOf(
-                    Triple(statusInset + 30.dp, statusBlurDp * 0.25f, if (isDark) 0.14f else 0.16f),
-                    Triple(statusInset + 18.dp, statusBlurDp * 0.58f, if (isDark) 0.24f else 0.26f),
-                    Triple(statusInset + 6.dp, statusBlurDp, if (isDark) 0.36f else 0.38f),
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(statusInset + 6.dp)
+                        .drawBackdrop(
+                            backdrop = pageSceneBackdrop,
+                            shape = { RectangleShape },
+                            highlight = { null },
+                            shadow = { null },
+                            effects = {
+                                vibrancy()
+                                blur((statusBlurDp * sp).dp.toPx())
+                            },
+                            onDrawSurface = {
+                                val topAlpha = 1f - (1f - (if (isDark) 0.46f else 0.50f)) * sp
+                                drawRect(baseTint.copy(alpha = topAlpha))
+                            },
+                        ),
                 )
-                bands.forEach { (bandHeight, bandBlurDp, topAlpha) ->
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(bandHeight)
-                            .drawBackdrop(
-                                backdrop = pageSceneBackdrop,
-                                shape = { RectangleShape },
-                                effects = {
-                                    vibrancy()
-                                    blur(bandBlurDp.dp.toPx())
-                                },
-                                onDrawSurface = {
-                                    drawRect(
-                                        Brush.verticalGradient(
-                                            0f to baseTint.copy(alpha = topAlpha),
-                                            1f to Color.Transparent,
-                                        ),
-                                    )
-                                },
+                // Tiny borderless gradient lip below the blurred bar so the edge blends seamlessly.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = statusInset + 6.dp)
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to baseTint.copy(alpha = (if (isDark) 0.28f else 0.30f) * sp),
+                                1f to Color.Transparent,
                             ),
-                    )
-                }
+                        ),
+                )
             } else {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(statusInset + 24.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to baseTint.copy(alpha = if (isDark) 0.86f else 0.90f),
-                                0.62f to baseTint.copy(alpha = if (isDark) 0.44f else 0.48f),
-                                1f to Color.Transparent,
-                            ),
-                        ),
+                        .height(statusInset)
+                        .background(baseTint),
                 )
             }
         }
@@ -2688,6 +2699,7 @@ private fun BrowserWebView(
                         viewModel.onFindMatches(activeOrdinal, numberOfMatches)
                     }
                     setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                        viewModel.setTabScrollY(tab.id, scrollY)
                         val dy = scrollY - oldScrollY
                         if (dy > 24 && scrollY > 120) {
                             viewModel.setBarsHiddenByScroll(true)
