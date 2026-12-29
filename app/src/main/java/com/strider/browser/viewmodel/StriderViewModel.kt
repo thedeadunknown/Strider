@@ -400,6 +400,10 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings { it.copy(tinySearchBar = enabled) }
     }
 
+    fun setShowHomepageSearchBar(enabled: Boolean) {
+        updateSettings { it.copy(showHomepageSearchBar = enabled) }
+    }
+
     fun setDownloadFolder(uriString: String, label: String) {
         updateSettings {
             it.copy(

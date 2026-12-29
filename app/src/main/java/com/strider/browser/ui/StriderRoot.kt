@@ -885,6 +885,24 @@ private fun StriderRoot(
                                 viewModel = viewModel,
                                 topPadding = 0.dp,
                                 bottomPadding = bottomChromePad,
+                                onOpenBookmarks = {
+                                    if (!tabsOpen && state.activeTab.isStartPage) {
+                                        scope.launch {
+                                            runCatching { viewModel.setTabPreview(state.activeTabId, startPageGraphicsLayer.toImageBitmap()) }
+                                        }
+                                    }
+                                    librarySection = 0
+                                    libraryOpen = true
+                                },
+                                onOpenHistory = {
+                                    if (!tabsOpen && state.activeTab.isStartPage) {
+                                        scope.launch {
+                                            runCatching { viewModel.setTabPreview(state.activeTabId, startPageGraphicsLayer.toImageBitmap()) }
+                                        }
+                                    }
+                                    librarySection = 1
+                                    libraryOpen = true
+                                },
                             )
                         }
                     } else if (maxOf(webBackProgress.value, webDrag) > 0.001f) {

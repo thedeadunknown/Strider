@@ -153,6 +153,7 @@ data class BrowserSettings(
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     val autoHideBars: Boolean = false,
     val tinySearchBar: Boolean = false,
+    val showHomepageSearchBar: Boolean = true,
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val customSearchUrl: String = "https://duckduckgo.com/?q=%s",
     val customHomepage: String = "",

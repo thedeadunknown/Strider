@@ -22,8 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.strider.browser.model.BrowserUiState
+import com.strider.browser.model.SearchEngine
 import com.strider.browser.model.Shortcut
 import com.strider.browser.ui.components.HeroTone
 import com.strider.browser.ui.components.NoticeCard
@@ -62,6 +65,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -74,6 +78,8 @@ fun StartPageScreen(
     viewModel: StriderViewModel,
     topPadding: Dp,
     bottomPadding: Dp,
+    onOpenBookmarks: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
 ) {
     val tab = state.activeTab
     val settings = state.settings
@@ -178,36 +184,157 @@ fun StartPageScreen(
                 )
             }
 
-            // Quick search bar trigger card
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        haptics.tap()
-                        viewModel.setAddressEditorOpen(true)
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            // Quick search bar trigger card (optional via Customization -> Navigation -> Homepage search bar)
+            if (settings.showHomepageSearchBar) {
+                item(key = "home_search_bar") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            haptics.tap()
+                            viewModel.setAddressEditorOpen(true)
+                        },
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "Search with ${settings.searchEngine.label} or enter URL",
-                            fontSize = 15.sp,
-                            color = colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Search with ${settings.searchEngine.label} or enter URL",
+                                fontSize = 15.sp,
+                                color = colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                }
+            }
+
+            // Quick access buttons: Bookmarks & History
+            item(key = "home_library_buttons") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptics.tap()
+                            onOpenBookmarks()
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bookmark,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Bookmarks",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${state.bookmarks.size} saved",
+                                    fontSize = 11.5.sp,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptics.tap()
+                            onOpenHistory()
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "History",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${state.history.size} visited",
+                                    fontSize = 11.5.sp,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Inline search engine changer dropdown on the homepage
+            item(key = "home_search_engine") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    val engineIdx = SearchEngine.entries.indexOf(settings.searchEngine).coerceAtLeast(0)
+                    GlassDropdownPreference(
+                        backdrop = backdrop,
+                        title = "Search engine",
+                        summary = settings.searchEngine.label,
+                        items = SearchEngine.entries.map { it.label },
+                        selectedIndex = engineIdx,
+                        onSelectedIndexChange = { idx ->
+                            haptics.tick()
+                            SearchEngine.entries.getOrNull(idx)?.let { viewModel.setSearchEngine(it) }
+                        },
+                    )
                 }
             }
 

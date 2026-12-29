@@ -326,6 +326,15 @@ fun ThemeScreen(
                                 viewModel.setTinySearchBar(it)
                             },
                         )
+                        SwitchPreference(
+                            title = "Homepage search bar",
+                            summary = "Show the search bar card on the start page.",
+                            checked = settings.showHomepageSearchBar,
+                            onCheckedChange = {
+                                haptics.tick()
+                                viewModel.setShowHomepageSearchBar(it)
+                            },
+                        )
                     }
                 }
             }
