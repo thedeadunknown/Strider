@@ -677,7 +677,7 @@ private fun StriderRoot(
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var downloadIconBounds by remember { mutableStateOf(Rect.Zero) }
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
-    val navBarBottomPad = (navBarInset - 4.dp).coerceAtLeast(10.dp)
+    val navBarBottomPad = (navBarInset + 2.dp).coerceAtLeast(14.dp)
     val bottomChromePad = navBarBottomPad + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 136.dp else 80.dp
     val barsVisible = !s.autoHideBars || !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
     val canCollapseBottomBars = !s.autoHideBars &&
