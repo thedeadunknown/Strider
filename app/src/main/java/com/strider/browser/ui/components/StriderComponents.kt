@@ -471,28 +471,15 @@ fun StriderGlassDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    if (!show) return
+
     val isDark = LocalIsDarkTheme.current
     val density = LocalDensity.current
-    val progress = remember { Animatable(0f) }
-
-    LaunchedEffect(show) {
-        if (show) {
-            progress.animateTo(1f, GlassMotion.arcBounds(true))
-        } else if (progress.value > 0f) {
-            progress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            )
-        }
-    }
 
     // Intercept system back button / back gesture cleanly while dialog is open.
-    BackHandler(enabled = show) {
+    BackHandler(enabled = true) {
         onDismissRequest()
     }
-
-    val p = progress.value
-    if (!show && p <= 0.001f) return
 
     val dialogShape = RoundedCornerShape(28.dp)
     val blurPx = with(density) { 24.dp.toPx() }
@@ -501,12 +488,7 @@ fun StriderGlassDialog(
     } else {
         colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.96f else 0.98f)
     }
-    val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color.Black.copy(alpha = 0.09f)
-    }
-    val scrimAlpha = (if (isDark) 0.44f else 0.24f) * p.coerceIn(0f, 1f)
+    val scrimAlpha = if (isDark) 0.44f else 0.24f
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dim scrim behind dialog
@@ -515,13 +497,12 @@ fun StriderGlassDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
-                    enabled = show,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismissRequest,
                 ),
         )
-        // Centered-bottom blurred & bordered glass dialog card
+        // Centered-bottom blurred dialog card
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -535,15 +516,6 @@ fun StriderGlassDialog(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        val clamped = p.coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin(0.5f, 1f)
-                        val sc = 0.90f + 0.10f * clamped
-                        scaleX = sc
-                        scaleY = sc
-                        translationY = 20.dp.toPx() * (1f - clamped)
-                        alpha = clamped
-                    }
                     .then(
                         if (backdrop != null) {
                             Modifier.textureBlur(
@@ -557,7 +529,6 @@ fun StriderGlassDialog(
                     )
                     .clip(dialogShape)
                     .background(fillColor)
-                    .border(1.dp, borderColor, dialogShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
