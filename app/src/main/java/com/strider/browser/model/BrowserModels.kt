@@ -145,7 +145,7 @@ data class BrowserSettings(
     val keyColor: Int = 0,
     val pureBlack: Boolean = false,
     val blurEnabled: Boolean = true,
-    val blurIntensity: Int = 4,
+    val blurIntensity: Int = 7,
     val liquidGlassEnabled: Boolean = true,
     val floatingBottomBar: Boolean = false,
     // Browser customization

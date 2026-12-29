@@ -213,7 +213,7 @@ class StriderStore(context: Context) {
         keyColor = o.optInt("keyColor", 0),
         pureBlack = o.optBoolean("pureBlack", false),
         blurEnabled = o.optBoolean("blurEnabled", true),
-        blurIntensity = o.optInt("blurIntensity", 4).coerceIn(2, 20),
+        blurIntensity = o.optInt("blurIntensity", 7).coerceIn(2, 20),
         liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
         floatingBottomBar = o.optBoolean("floatingBottomBar", false),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),

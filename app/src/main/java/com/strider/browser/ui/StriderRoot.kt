@@ -659,11 +659,12 @@ private fun StriderRoot(
     val isWebTabActive = !state.activeTab.isStartPage
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
     val recordMenuBackdrop = state.menuSheetOpen
-    val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && s.blurEnabled && !isZoomAnimating
+    val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && s.blurEnabled
     val recordWebMiuixBackdrop = recordMenuBackdrop || (recordWebStatusBlur && viewModel.activeWebScrolled)
     // NEVER pass navGlassBackdrop to FloatingAddressPill: it lives inside navGlassBackdrop,
     // which causes infinite recursive RenderNode drawing during exit animations.
-    val activeGlassBackdrop = if (showAddressPillOnBrowse && !isZoomAnimating) pageSceneBackdrop else null
+    // Keep pageSceneBackdrop active across zoom transitions so the search bar never drops its glass blur.
+    val activeGlassBackdrop = if (showAddressPillOnBrowse) pageSceneBackdrop else null
     val activeMiuixBackdrop = when {
         tabsOpen -> tabsMiuixBackdrop
         showAddressPillOnBrowse -> webMiuixBackdrop
@@ -817,12 +818,12 @@ private fun StriderRoot(
                 }
                 .background(surfaceColor),
         ) {
-        // Live composited page scene (only recorded when FloatingAddressPill is visible on a website)
+        // Live composited page scene (kept active through zoom transitions so FloatingAddressPill never flickers)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (showAddressPillOnBrowse && !isZoomAnimating) {
+                    if (showAddressPillOnBrowse) {
                         Modifier.kyantLayerBackdrop(pageSceneBackdrop)
                     } else {
                         Modifier
@@ -1216,11 +1217,11 @@ private fun StriderRoot(
         // iOS Safari-style status bar over websites:
         // - At top of website (scrollY == 0): solid black/surface bar (site starts right below it).
         // - Once user scrolls down: true continuous vertical Gaussian progressive blur via Miuix
-        //   progressiveTextureBlur (zero lines, zero rims), scaled live by the Blur Intensity slider.
+        //   progressiveTextureBlur at a fixed 4dp (unlinked from Blur Intensity slider, no zoom flicker).
         if (showAddressPillOnBrowse && !tabsOpen) {
             val sp = statusScrolledProgress.coerceIn(0f, 1f)
-            val statusBlurDp = (s.blurIntensity * 2.5f + 16f).coerceIn(20f, 56f)
-            val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && !isZoomAnimating && sp > 0.01f
+            val statusBlurDp = 4f
+            val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && sp > 0.01f
             val baseTint = if (isDark) Color.Black else surfaceColor
             if (useLiveStatusBlur && webMiuixBackdrop != null) {
                 Box(
