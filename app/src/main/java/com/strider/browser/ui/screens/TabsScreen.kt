@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -298,7 +299,10 @@ fun TabsScreen(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable {
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
                                             haptics.tick()
                                             if (onSelectTab != null) {
                                                 onSelectTab(tab.id, cardBoundsRef[0])
@@ -381,7 +385,10 @@ fun TabsScreen(
                                                         if (isDark) Color.Black.copy(alpha = 0.55f)
                                                         else Color.White.copy(alpha = 0.78f),
                                                     )
-                                                    .clickable {
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null,
+                                                    ) {
                                                         haptics.tap()
                                                         viewModel.closeTab(tab.id)
                                                     },

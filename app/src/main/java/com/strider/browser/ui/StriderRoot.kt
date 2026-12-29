@@ -2055,7 +2055,11 @@ private fun ClosedTabUndoPill(
             modifier = Modifier
                 .clip(CircleShape)
                 .background(undoBg)
-                .clickable(onClick = onUndo)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onUndo,
+                )
                 .padding(horizontal = 18.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -2123,7 +2127,11 @@ private fun MorphingLeftActionPill(
                             .onGloballyPositioned { coords ->
                                 onAddButtonBounds(coords.boundsInRoot())
                             }
-                            .clickable(onClick = onNewTab),
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onNewTab,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -2138,7 +2146,11 @@ private fun MorphingLeftActionPill(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .clickable(onClick = onCloseAllTabs),
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onCloseAllTabs,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -2154,7 +2166,11 @@ private fun MorphingLeftActionPill(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .clickable(onClick = onPrimaryClick),
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onPrimaryClick,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedContent(
@@ -2202,7 +2218,11 @@ private fun FloatingCircleActionButton(
         modifier = Modifier
             .size(circleSize)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -2303,7 +2323,12 @@ private fun FloatingAddressPill(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(99.dp))
-                            .clickable(enabled = tp < 0.3f, onClick = onOpenEditor)
+                            .clickable(
+                                enabled = tp < 0.3f,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onOpenEditor,
+                            )
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -2387,7 +2412,12 @@ private fun FloatingAddressPill(
                     modifier = Modifier
                         .widthIn(min = 96.dp, max = 188.dp)
                         .clip(RoundedCornerShape(99.dp))
-                        .clickable(enabled = tp > 0.5f, onClick = onExpandFromTiny),
+                        .clickable(
+                            enabled = tp > 0.5f,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onExpandFromTiny,
+                        ),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp),
@@ -2627,7 +2657,12 @@ private fun DownloadStartedPopup(
                                         .padding(start = 8.dp)
                                         .clip(CircleShape)
                                         .background(successGreen)
-                                        .clickable(enabled = morphProgress > 0.4f, onClick = onClick)
+                                        .clickable(
+                                            enabled = morphProgress > 0.4f,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = onClick,
+                                        )
                                         .padding(horizontal = 13.dp, vertical = 6.dp),
                                 ) {
                                     Text(
@@ -2681,7 +2716,11 @@ private fun DownloadStartedPopup(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(fgTint.copy(alpha = 0.10f))
-                                .clickable(onClick = onCancelDownload)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onCancelDownload,
+                                )
                                 .padding(horizontal = 16.dp, vertical = 7.dp),
                         ) {
                             Text(
@@ -2695,7 +2734,11 @@ private fun DownloadStartedPopup(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(colorScheme.primary)
-                                .clickable(onClick = onConfirmDownload)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onConfirmDownload,
+                                )
                                 .padding(horizontal = 16.dp, vertical = 7.dp),
                         ) {
                             Text(
@@ -2746,7 +2789,12 @@ private fun DownloadStartedPopup(
                 height = (34f + 22f * p.coerceIn(0f, 1.04f)).dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(enabled = morphProgress > 0.4f, onClick = onClick),
+                    .clickable(
+                        enabled = morphProgress > 0.4f,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                    ),
             ) {
                 cardContent()
             }
