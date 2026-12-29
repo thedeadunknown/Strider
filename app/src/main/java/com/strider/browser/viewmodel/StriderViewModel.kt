@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import com.strider.browser.data.AdBlocker
+import com.strider.browser.data.DownloadNotifications
 import com.strider.browser.data.StriderDownloader
 import com.strider.browser.data.StriderStore
 import com.strider.browser.model.Bookmark
@@ -1103,12 +1104,19 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         }
         val appCtx = getApplication<Application>()
         val customTreeUri = uiState.settings.downloadFolderUri
+        DownloadNotifications.showProgress(appCtx, item.fileName, item.id, item.downloadedBytes, item.totalBytes, 0L)
         val job = viewModelScope.launch(Dispatchers.IO) {
+            var lastNotifAt = 0L
             val result = StriderDownloader.download(
                 context = appCtx,
                 item = item,
                 customTreeUri = customTreeUri,
                 onProgress = { downloaded, total, speed, mime, name ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifAt >= 500L) {
+                        lastNotifAt = now
+                        DownloadNotifications.showProgress(appCtx, name, item.id, downloaded, total, speed)
+                    }
                     launch(Dispatchers.Main) {
                         updateDownloadItem(item.id, persist = false) { current ->
                             if (current.status != DownloadStatus.DOWNLOADING) current
@@ -1127,9 +1135,11 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 downloadJobs.remove(item.id)
                 updateDownloadItem(item.id, persist = true) { result }
                 if (result.status == DownloadStatus.COMPLETED) {
+                    DownloadNotifications.showCompleted(appCtx, result)
                     activeDownloadPopup = result.id to System.currentTimeMillis()
                     showNotice("Downloaded ${result.fileName}")
                 } else if (result.status == DownloadStatus.FAILED) {
+                    DownloadNotifications.showFailed(appCtx, result)
                     showNotice("Download failed: ${result.errorMessage}", isError = true)
                 }
             }
@@ -1139,6 +1149,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pauseDownload(id: String) {
         downloadJobs.remove(id)?.cancel()
+        DownloadNotifications.cancel(getApplication(), id)
         updateDownloadItem(id, persist = true) {
             it.copy(status = DownloadStatus.PAUSED, speedBytesPerSec = 0L)
         }
@@ -1152,6 +1163,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelDownload(id: String) {
         downloadJobs.remove(id)?.cancel()
+        DownloadNotifications.cancel(getApplication(), id)
         StriderDownloader.deletePartial(getApplication(), id)
         updateDownloadItem(id, persist = true) {
             it.copy(status = DownloadStatus.CANCELLED, speedBytesPerSec = 0L)
@@ -1160,6 +1172,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteDownload(id: String, deleteFile: Boolean) {
         downloadJobs.remove(id)?.cancel()
+        DownloadNotifications.cancel(getApplication(), id)
         val target = uiState.downloads.firstOrNull { it.id == id }
         StriderDownloader.deletePartial(getApplication(), id)
         if (deleteFile && target != null) {

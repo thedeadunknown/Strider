@@ -1,15 +1,22 @@
 package com.strider.browser.data
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.strider.browser.model.DownloadItem
 import com.strider.browser.model.DownloadStatus
 import kotlinx.coroutines.CancellationException
@@ -451,4 +458,126 @@ object StriderDownloader {
     }
 
     fun formatSpeed(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"
+}
+
+/**
+ * Android system notifications for active, completed, and failed downloads.
+ * Uses a low-importance channel for silent live progress and a default-importance
+ * channel when a download finishes (with tap-to-open) or fails.
+ */
+object DownloadNotifications {
+    private const val CHANNEL_PROGRESS = "strider_downloads_progress"
+    private const val CHANNEL_DONE = "strider_downloads_done"
+
+    private fun notificationId(downloadId: String): Int = 0x53440000 xor downloadId.hashCode()
+
+    private fun canNotify(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(CHANNEL_PROGRESS) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_PROGRESS, "Active downloads", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Shows progress while files are downloading."
+                    setShowBadge(false)
+                },
+            )
+        }
+        if (nm.getNotificationChannel(CHANNEL_DONE) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_DONE, "Completed downloads", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Notifies when a download finishes or fails."
+                },
+            )
+        }
+    }
+
+    fun showProgress(context: Context, fileName: String, downloadId: String, downloaded: Long, total: Long, speed: Long) {
+        if (!canNotify(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val hasTotal = total > 0L
+        val max = 100
+        val current = if (hasTotal) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+        val statusText = buildString {
+            append(StriderDownloader.formatBytes(downloaded))
+            if (hasTotal) {
+                append(" / ")
+                append(StriderDownloader.formatBytes(total))
+            }
+            if (speed > 0L) {
+                append(" · ")
+                append(StriderDownloader.formatSpeed(speed))
+            }
+        }
+        val notif = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(fileName.ifBlank { "Downloading..." })
+            .setContentText(statusText)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
+            .setProgress(max, current, !hasTotal)
+            .build()
+        runCatching { nm.notify(notificationId(downloadId), notif) }
+    }
+
+    fun showCompleted(context: Context, item: DownloadItem) {
+        if (!canNotify(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val openPending = if (item.uriString.isNotBlank()) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(item.uriString), item.mimeType.ifBlank { "*/*" })
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            PendingIntent.getActivity(
+                context,
+                notificationId(item.id),
+                viewIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            null
+        }
+        val sizeText = if (item.totalBytes > 0L) "Download complete · ${StriderDownloader.formatBytes(item.totalBytes)}" else "Download complete"
+        val notif = NotificationCompat.Builder(context, CHANNEL_DONE)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(item.fileName)
+            .setContentText(sizeText)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .apply { if (openPending != null) setContentIntent(openPending) }
+            .build()
+        runCatching { nm.notify(notificationId(item.id), notif) }
+    }
+
+    fun showFailed(context: Context, item: DownloadItem) {
+        if (!canNotify(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val notif = NotificationCompat.Builder(context, CHANNEL_DONE)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Download failed: ${item.fileName}")
+            .setContentText(item.errorMessage.ifBlank { "Tap to retry in Downloads" })
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .build()
+        runCatching { nm.notify(notificationId(item.id), notif) }
+    }
+
+    fun cancel(context: Context, downloadId: String) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching { nm.cancel(notificationId(downloadId)) }
+    }
 }

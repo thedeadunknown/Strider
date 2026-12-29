@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.runtime.Composable
@@ -104,6 +105,8 @@ fun DownloadsScreen(
 
     var addUrlDialogOpen by remember { mutableStateOf(false) }
     var locationDialogOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -121,6 +124,13 @@ fun DownloadsScreen(
     val hasCustomFolder = state.settings.downloadFolderUri.isNotBlank()
 
     val downloads = state.downloads
+    val filteredDownloads = remember(downloads, searchOpen, searchQuery) {
+        val q = searchQuery.trim()
+        if (!searchOpen || q.isEmpty()) downloads
+        else downloads.filter {
+            it.fileName.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
+        }
+    }
     val activeCount = downloads.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
     val completedCount = downloads.count { it.status == DownloadStatus.COMPLETED }
 
@@ -153,12 +163,17 @@ fun DownloadsScreen(
                     GlassIconButton(
                         onClick = {
                             haptics.tap()
-                            locationDialogOpen = true
+                            if (searchOpen) {
+                                searchOpen = false
+                                searchQuery = ""
+                            } else {
+                                searchOpen = true
+                            }
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = "Download location",
+                            imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (searchOpen) "Close search" else "Search downloads",
                             tint = colorScheme.onBackground,
                             modifier = Modifier.size(21.dp),
                         )
@@ -274,14 +289,28 @@ fun DownloadsScreen(
                     }
                 }
 
-                if (downloads.isNotEmpty()) {
+                if (searchOpen) {
+                    item(key = "downloads_search_bar") {
+                        StriderInputBox(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search downloads...",
+                        )
+                    }
+                }
+
+                if (filteredDownloads.isNotEmpty()) {
                     item {
                         Text(
                             text = buildString {
-                                if (activeCount > 0) append("$activeCount active")
-                                if (activeCount > 0 && completedCount > 0) append(" · ")
-                                if (completedCount > 0) append("$completedCount completed")
-                                if (activeCount == 0 && completedCount == 0) append("${downloads.size} items")
+                                if (searchQuery.isNotBlank() && searchOpen) {
+                                    append("${filteredDownloads.size} matching")
+                                } else {
+                                    if (activeCount > 0) append("$activeCount active")
+                                    if (activeCount > 0 && completedCount > 0) append(" · ")
+                                    if (completedCount > 0) append("$completedCount completed")
+                                    if (activeCount == 0 && completedCount == 0) append("${downloads.size} items")
+                                }
                                 append(" · Saved to $folderLabel")
                             },
                             fontSize = 12.5.sp,
@@ -290,7 +319,7 @@ fun DownloadsScreen(
                         )
                     }
 
-                    items(downloads, key = { it.id }) { item ->
+                    items(filteredDownloads, key = { it.id }) { item ->
                         DownloadRowCard(
                             item = item,
                             onOpen = {
@@ -344,13 +373,17 @@ fun DownloadsScreen(
                                     )
                                 }
                                 Text(
-                                    text = "No downloads yet",
+                                    text = if (searchOpen && searchQuery.isNotBlank()) "No matching downloads" else "No downloads yet",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "Files you download from sites or add with + appear here with pause and resume.",
+                                    text = if (searchOpen && searchQuery.isNotBlank()) {
+                                        "Try a different file name or URL keyword."
+                                    } else {
+                                        "Files you download from sites or add with + appear here with pause and resume."
+                                    },
                                     fontSize = 13.sp,
                                     color = colorScheme.onSurfaceVariantSummary,
                                 )
