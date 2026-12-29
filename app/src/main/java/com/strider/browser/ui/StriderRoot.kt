@@ -1227,7 +1227,7 @@ private fun StriderRoot(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(statusInset + 32.dp)
+                        .height(statusInset + 8.dp)
                         .progressiveTextureBlur(
                             backdrop = webMiuixBackdrop,
                             shape = RectangleShape,
@@ -1236,8 +1236,8 @@ private fun StriderRoot(
                         )
                         .background(
                             Brush.verticalGradient(
-                                0f to baseTint.copy(alpha = 1f - (1f - (if (isDark) 0.58f else 0.64f)) * sp),
-                                0.58f to baseTint.copy(alpha = (if (isDark) 0.28f else 0.30f) * sp),
+                                0f to baseTint.copy(alpha = 1f - (1f - (if (isDark) 0.56f else 0.62f)) * sp),
+                                0.65f to baseTint.copy(alpha = (if (isDark) 0.22f else 0.26f) * sp),
                                 1f to Color.Transparent,
                             ),
                         ),

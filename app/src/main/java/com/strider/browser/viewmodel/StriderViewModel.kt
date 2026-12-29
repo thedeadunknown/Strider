@@ -65,9 +65,14 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun setTabScrollY(tabId: String, scrollY: Int) {
         tabScrollY[tabId] = scrollY
         if (tabId == uiState.activeTabId) {
-            val scrolled = scrollY > 12
-            if (activeWebScrolled != scrolled) {
-                activeWebScrolled = scrolled
+            // Hysteresis prevents bouncing when scrolling slowly near the top of a page.
+            val nextScrolled = when {
+                scrollY > 40 -> true
+                scrollY <= 4 -> false
+                else -> activeWebScrolled
+            }
+            if (activeWebScrolled != nextScrolled) {
+                activeWebScrolled = nextScrolled
             }
         }
     }
