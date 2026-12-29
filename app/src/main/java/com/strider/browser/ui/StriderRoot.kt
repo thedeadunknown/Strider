@@ -972,6 +972,10 @@ private fun StriderRoot(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
+                                        // Smoothly locked 1:1 to scrollY (no binary animation/snap):
+                                        // at scrollY == 0, site starts cleanly below the solid status bar;
+                                        // as you scroll down, glides behind the fading-in 4dp blur.
+                                        translationY = statusInset.toPx() * (1f - statusScrolledProgress)
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
                                     .then(if (webMiuixBackdrop != null && recordWebMiuixBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
