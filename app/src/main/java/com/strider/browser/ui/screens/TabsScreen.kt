@@ -106,7 +106,7 @@ fun TabsScreen(
         },
         topBar = {
             GlassTopAppBar(
-                expandable = true,
+                expandable = false,
                 backdrop = backdrop,
                 progressiveBlur = true,
                 title = "Tabs (${state.tabs.size})",
