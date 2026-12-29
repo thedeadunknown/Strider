@@ -3,6 +3,7 @@ package com.strider.browser.data
 import android.content.Context
 import com.strider.browser.model.Bookmark
 import com.strider.browser.model.BrowserSettings
+import com.strider.browser.model.CornerStyle
 import com.strider.browser.model.DefaultShortcuts
 import com.strider.browser.model.DownloadItem
 import com.strider.browser.model.DownloadStatus
