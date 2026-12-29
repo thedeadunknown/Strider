@@ -212,6 +212,11 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             canvas.scale(scale, scale)
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
+            // Never save or overwrite a valid history snapshot with a blank/unpainted frame.
+            if (isSolidColorBitmap(bmp, bg)) {
+                bmp.recycle()
+                return
+            }
             val map = historySnapshots.getOrPut(tabId) {
                 object : LinkedHashMap<String, ImageBitmap>(10, 0.75f, true) {
                     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {

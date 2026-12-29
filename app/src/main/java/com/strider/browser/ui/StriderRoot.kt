@@ -1037,6 +1037,45 @@ private fun StriderRoot(
                                     )
                                 }
                             }
+                            // iOS Safari-style status bar attached inside the sliding page layer so the
+                            // blurred header slides away WITH the webpage during swipe-back gestures.
+                            if (showAddressPillOnBrowse && !tabsOpen) {
+                                val sp = statusScrolledProgress.coerceIn(0f, 1f)
+                                val statusBlurDp = 4f
+                                val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && sp > 0.01f
+                                val baseTint = if (isDark) Color.Black else surfaceColor
+                                val topAlpha = 1f + ((if (isDark) 0.56f else 0.62f) - 1f) * sp
+                                val midAlpha = 1f + ((if (isDark) 0.22f else 0.26f) - 1f) * sp
+                                if (useLiveStatusBlur) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .fillMaxWidth()
+                                            .height(statusInset + 8.dp)
+                                            .progressiveTextureBlur(
+                                                backdrop = webMiuixBackdrop,
+                                                shape = RectangleShape,
+                                                blurRadius = with(density) { (statusBlurDp * sp).dp.toPx() },
+                                                gradient = ProgressiveBlur.Top,
+                                            )
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0f to baseTint.copy(alpha = topAlpha),
+                                                    0.65f to baseTint.copy(alpha = midAlpha),
+                                                    1f to Color.Transparent,
+                                                ),
+                                            ),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .fillMaxWidth()
+                                            .height(statusInset)
+                                            .background(baseTint),
+                                    )
+                                }
+                            }
                             if (wp > 0.001f) {
                                 SlidingLeftEdgeShadow(isDark = isDark)
                             }
@@ -1209,49 +1248,7 @@ private fun StriderRoot(
                 }
             }
         }
-        // Close pageSceneBackdrop wrapper before FloatingAddressPill & progressive status bar overlays
-        }
-
-        // iOS Safari-style status bar over websites:
-        // - At top of website (scrollY == 0): solid black/surface bar (site starts right below it).
-        // - Once user scrolls down: true continuous vertical Gaussian progressive blur via Miuix
-        //   progressiveTextureBlur at a fixed 4dp (unlinked from Blur Intensity slider, no zoom flicker).
-        if (showAddressPillOnBrowse && !tabsOpen) {
-            val sp = statusScrolledProgress.coerceIn(0f, 1f)
-            val statusBlurDp = 4f
-            val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && sp > 0.01f
-            val baseTint = if (isDark) Color.Black else surfaceColor
-            val topAlpha = 1f + ((if (isDark) 0.56f else 0.62f) - 1f) * sp
-            val midAlpha = 1f + ((if (isDark) 0.22f else 0.26f) - 1f) * sp
-            if (useLiveStatusBlur && webMiuixBackdrop != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(statusInset + 8.dp)
-                        .progressiveTextureBlur(
-                            backdrop = webMiuixBackdrop,
-                            shape = RectangleShape,
-                            blurRadius = with(density) { (statusBlurDp * sp).dp.toPx() },
-                            gradient = ProgressiveBlur.Top,
-                        )
-                        .background(
-                            Brush.verticalGradient(
-                                0f to baseTint.copy(alpha = topAlpha),
-                                0.65f to baseTint.copy(alpha = midAlpha),
-                                1f to Color.Transparent,
-                            ),
-                        ),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(statusInset)
-                        .background(baseTint),
-                )
-            }
+        // Close pageSceneBackdrop wrapper before FloatingAddressPill
         }
 
         // Top-position floating address pill when browsing a site
