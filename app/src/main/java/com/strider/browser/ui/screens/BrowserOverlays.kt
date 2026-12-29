@@ -759,8 +759,11 @@ fun BoxScope.BrowserMenuSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (item.active) colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
                         .clickable(onClick = item.onClick)
-                        .padding(horizontal = 18.dp, vertical = 9.5.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
