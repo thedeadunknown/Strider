@@ -259,6 +259,7 @@ private fun StriderRoot(
     )
     // Middle pill has 2 real pages (Home=false, Tabs=true); left circle = Search/Back, right circle = Menu.
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
+    var closeAllTabsConfirmOpen by remember { mutableStateOf(false) }
     val tabsProgress = remember { Animatable(if (tabsOpen) 1f else 0f) }
     var isZoomAnimating by remember { mutableStateOf(false) }
     var tabsLayerVisible by remember { mutableStateOf(tabsOpen) }
@@ -1571,9 +1572,8 @@ private fun StriderRoot(
                             },
                             onCloseAllTabs = {
                                 if (!barsCollapsed) {
-                                    haptics.confirm()
-                                    val freshId = viewModel.closeAllTabs()
-                                    openTabWithZoom(freshId, addTabBtnBoundsRef[0], viewModel.getStartPagePreview(), true)
+                                    haptics.tap()
+                                    closeAllTabsConfirmOpen = true
                                 }
                             },
                         )
@@ -1939,6 +1939,34 @@ private fun StriderRoot(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+        }
+    }
+
+    StriderGlassDialog(
+        show = closeAllTabsConfirmOpen,
+        title = "Close all tabs?",
+        summary = "Closes ${state.tabs.size} open tab${if (state.tabs.size == 1) "" else "s"} and opens a fresh start page.",
+        backdrop = tabsMiuixBackdrop,
+        bottomPadding = 82.dp,
+        onDismissRequest = { closeAllTabsConfirmOpen = false },
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(
+                text = "Cancel",
+                onClick = { closeAllTabsConfirmOpen = false },
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = "Close all",
+                onClick = {
+                    haptics.confirm()
+                    closeAllTabsConfirmOpen = false
+                    val freshId = viewModel.closeAllTabs()
+                    openTabWithZoom(freshId, null, viewModel.getStartPagePreview(), true)
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 

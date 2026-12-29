@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -146,21 +145,6 @@ fun TabsScreen(
                             contentDescription = if (searchOpen) "Close search" else "Search tabs",
                             tint = colorScheme.onBackground,
                             modifier = Modifier.size(21.dp),
-                        )
-                    }
-                    GlassIconButton(onClick = {
-                        haptics.confirm()
-                        val freshId = viewModel.closeAllTabs()
-                        if (onCloseAllTabs != null) {
-                            onCloseAllTabs(freshId)
-                        } else {
-                            onJumpToBrowse()
-                        }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
-                            contentDescription = "Close all tabs",
-                            tint = colorScheme.onBackground,
                         )
                     }
                 },
