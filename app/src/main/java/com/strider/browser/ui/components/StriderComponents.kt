@@ -506,10 +506,17 @@ fun StriderGlassDialog(
     val dialogShape = RoundedCornerShape(28.dp)
     val blurPx = with(density) { 24.dp.toPx() }
     val fillColor = if (backdrop != null) {
-        colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.80f)
+        colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.68f else 0.78f)
     } else {
         colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.96f else 0.98f)
     }
+    val borderBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.08f))
+        },
+    )
     val scrimAlpha = (if (isDark) 0.44f else 0.24f) * p.coerceIn(0f, 1f)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -556,6 +563,7 @@ fun StriderGlassDialog(
                     )
                     .clip(dialogShape)
                     .background(fillColor)
+                    .border(width = 0.75.dp, brush = borderBrush, shape = dialogShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

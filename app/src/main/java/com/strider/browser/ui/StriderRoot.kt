@@ -667,7 +667,7 @@ private fun StriderRoot(
     val isWebTabActive = !state.activeTab.isStartPage
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
     val statusBlurActive = s.blurEnabled && s.statusBarBlur
-    val recordMenuBackdrop = state.menuSheetOpen
+    val recordMenuBackdrop = state.menuSheetOpen || closeAllTabsConfirmOpen
     val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && statusBlurActive
     val recordWebMiuixBackdrop = recordMenuBackdrop || recordWebStatusBlur
     // NEVER pass navGlassBackdrop to FloatingAddressPill: it lives inside navGlassBackdrop,
