@@ -395,6 +395,10 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         if (!enabled) uiState = uiState.copy(barsHiddenByScroll = false)
     }
 
+    fun setTinySearchBar(enabled: Boolean) {
+        updateSettings { it.copy(tinySearchBar = enabled) }
+    }
+
     fun setBarsHiddenByScroll(hidden: Boolean) {
         if (uiState.barsHiddenByScroll == hidden) return
         uiState = uiState.copy(barsHiddenByScroll = hidden)

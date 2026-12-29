@@ -1291,9 +1291,12 @@ private fun StriderRoot(
         }
 
         // Bottom-position floating address pill when browsing a site:
-        // Stage 3: glides down via pure GPU translationY & narrows beside the 48dp Menu circle as Home|Tabs tucks in.
+        // - Default (tinySearchBar = false): glides down & narrows beside the 48dp Menu circle as Home|Tabs tucks in.
+        // - Tiny search bar (tinySearchBar = true): glides down & morphs into a tiny centered Safari-style domain pill
+        //   while the Menu button smoothly shrinks and fades away.
         val cpRaw = collapseProgress.coerceIn(0f, 1f)
         val pillSlide = smoothStep((cpRaw - 0.38f) / 0.62f)
+        val tinyProgress = if (s.tinySearchBar) smoothStep((cpRaw - 0.45f) / 0.55f) else 0f
         AnimatedVisibility(
             visible = showAddressPillOnBrowse && s.toolbarPosition == ToolbarPosition.BOTTOM && !state.addressEditorOpen && (!s.autoHideBars || barsVisible),
             enter = slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
@@ -1301,9 +1304,9 @@ private fun StriderRoot(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
-                    start = lerp(18.dp, 16.dp, pillSlide),
-                    end = lerp(18.dp, 76.dp, pillSlide),
-                    bottom = navBarBottomPad,
+                    start = if (s.tinySearchBar) 18.dp else lerp(18.dp, 16.dp, pillSlide),
+                    end = if (s.tinySearchBar) 18.dp else lerp(18.dp, 76.dp, pillSlide),
+                    bottom = if (s.tinySearchBar) lerp(navBarBottomPad, (navBarBottomPad - 4.dp).coerceAtLeast(6.dp), tinyProgress) else navBarBottomPad,
                 )
                 .graphicsLayer {
                     translationY = -74.dp.toPx() * (1f - pillSlide)
@@ -1317,10 +1320,15 @@ private fun StriderRoot(
                 blurIntensity = s.blurIntensity,
                 liquidGlassEnabled = s.liquidGlassEnabled,
                 adBlockEnabled = s.adBlockEnabled,
+                tinyProgress = tinyProgress,
                 isDownloading = isDownloading,
                 downloadProgress = downloadProgress,
                 onDownloadIconBounds = { bounds ->
                     if (!bounds.isEmpty) downloadIconBounds = bounds
+                },
+                onExpandFromTiny = {
+                    haptics.tap()
+                    viewModel.setBarsHiddenByScroll(false)
                 },
                 onBack = {
                     haptics.tap()
@@ -1602,15 +1610,19 @@ private fun StriderRoot(
                     Spacer(Modifier.weight(1f))
                 }
 
-                // Right circle: Menu — pure GPU scale (64dp -> 48dp visual) pinned bottom-right,
-                // zero LiquidGlassPill re-measurement so shrinking is silky 120fps.
+                // Right circle: Menu — pure GPU scale pinned bottom-right.
+                // - Default: scales 64dp -> 48dp to match the address pill.
+                // - Tiny search bar: shrinks further and fades/slides out cleanly.
+                val menuExit = if (s.tinySearchBar) smoothStep((cp - 0.58f) / 0.42f) else 0f
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
                             transformOrigin = TransformOrigin(1f, 1f)
-                            val sc = 1f - 0.25f * menuShrink
+                            val sc = (1f - 0.25f * menuShrink) * (1f - 0.42f * menuExit)
                             scaleX = sc
                             scaleY = sc
+                            translationX = 24.dp.toPx() * menuExit
+                            alpha = 1f - menuExit
                         }
                         .onGloballyPositioned { coords ->
                             menuAnchorBounds = coords.boundsInRoot()
@@ -1626,8 +1638,10 @@ private fun StriderRoot(
                         liquidGlassEnabled = useLens,
                         tint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
                         onClick = {
-                            haptics.tick()
-                            viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                            if (menuExit < 0.5f) {
+                                haptics.tick()
+                                viewModel.setMenuSheetOpen(!state.menuSheetOpen)
+                            }
                         },
                     )
                 }
@@ -2152,9 +2166,11 @@ private fun FloatingAddressPill(
     blurIntensity: Int,
     liquidGlassEnabled: Boolean,
     adBlockEnabled: Boolean,
+    tinyProgress: Float = 0f,
     isDownloading: Boolean = false,
     downloadProgress: Float? = null,
     onDownloadIconBounds: (Rect) -> Unit = {},
+    onExpandFromTiny: () -> Unit = {},
     onBack: () -> Unit,
     onForward: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -2162,97 +2178,170 @@ private fun FloatingAddressPill(
     onDownloads: () -> Unit,
 ) {
     val iconTint = if (isDark) Color(0xFFE5E5EA) else Color(0xFF2C2C2E)
-    LiquidGlassPill(
-        backdrop = backdrop,
-        isDark = isDark,
-        blurEnabled = blurEnabled,
-        blurIntensity = blurIntensity,
-        liquidGlassEnabled = liquidGlassEnabled,
-        height = 48.dp,
+    val tp = tinyProgress.coerceIn(0f, 1f)
+    val expandedAlpha = (1f - tp * 1.9f).coerceIn(0f, 1f)
+    val tinyAlpha = ((tp - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val pillHeight = lerp(48.dp, 32.dp, tp)
+
+    Box(
         modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.ArrowBackIosNew,
-                contentDescription = "Back",
-                tint = iconTint,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        IconButton(
-            onClick = onForward,
-            enabled = tab.canGoForward,
-            modifier = Modifier.size(34.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ArrowBackIosNew,
-                contentDescription = "Forward",
-                tint = iconTint.copy(alpha = if (tab.canGoForward) 1f else 0.35f),
+        if (tp < 0.99f) {
+            Box(
                 modifier = Modifier
-                    .size(16.dp)
-                    .graphicsLayer { scaleX = -1f },
-            )
-        }
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(99.dp))
-                .clickable(onClick = onOpenEditor)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val leadIcon = when {
-                tab.isIncognito -> Icons.Rounded.DarkMode
-                tab.url.startsWith("https://") -> Icons.Rounded.Lock
-                else -> Icons.Rounded.Shield
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        scaleX = 1f - 0.56f * tp
+                        scaleY = 1f - 0.33f * tp
+                        alpha = expandedAlpha
+                    },
+            ) {
+                LiquidGlassPill(
+                    backdrop = backdrop,
+                    isDark = isDark,
+                    blurEnabled = blurEnabled,
+                    blurIntensity = blurIntensity,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    height = 48.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    IconButton(onClick = onBack, enabled = tp < 0.3f, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowBackIosNew,
+                            contentDescription = "Back",
+                            tint = iconTint,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onForward,
+                        enabled = tab.canGoForward && tp < 0.3f,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowBackIosNew,
+                            contentDescription = "Forward",
+                            tint = iconTint.copy(alpha = if (tab.canGoForward) 1f else 0.35f),
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { scaleX = -1f },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable(enabled = tp < 0.3f, onClick = onOpenEditor)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val leadIcon = when {
+                            tab.isIncognito -> Icons.Rounded.DarkMode
+                            tab.url.startsWith("https://") -> Icons.Rounded.Lock
+                            else -> Icons.Rounded.Shield
+                        }
+                        Icon(
+                            imageVector = leadIcon,
+                            contentDescription = null,
+                            tint = if (tab.isIncognito) Color(0xFFA78BFA) else if (adBlockEnabled) colorScheme.primary else iconTint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = tab.host,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = iconTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (tab.blockedCount > 0) {
+                            Text(
+                                text = "${tab.blockedCount}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = onReload, enabled = tp < 0.3f, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = if (tab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                            contentDescription = if (tab.isLoading) "Stop" else "Reload",
+                            tint = iconTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onDownloads,
+                        enabled = tp < 0.3f,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .onGloballyPositioned { coords ->
+                                onDownloadIconBounds(coords.boundsInRoot())
+                            },
+                    ) {
+                        DownloadIconWithProgress(
+                            isDownloading = isDownloading,
+                            progress = downloadProgress,
+                            iconTint = iconTint,
+                        )
+                    }
+                }
             }
-            Icon(
-                imageVector = leadIcon,
-                contentDescription = null,
-                tint = if (tab.isIncognito) Color(0xFFA78BFA) else if (adBlockEnabled) colorScheme.primary else iconTint,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = tab.host,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = iconTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (tab.blockedCount > 0) {
-                Text(
-                    text = "${tab.blockedCount}",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
+        }
+
+        // Tiny centered Safari-style domain pill shown when collapsed with Tiny search bar enabled.
+        if (tp > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        val sc = 0.86f + 0.14f * tinyAlpha
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = tinyAlpha
+                    },
+            ) {
+                LiquidGlassPill(
+                    backdrop = backdrop,
+                    isDark = isDark,
+                    blurEnabled = blurEnabled,
+                    blurIntensity = blurIntensity,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    height = pillHeight.coerceAtMost(32.dp),
+                    modifier = Modifier
+                        .widthIn(min = 96.dp, max = 188.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(enabled = tp > 0.5f, onClick = onExpandFromTiny),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (tab.isIncognito) Icons.Rounded.DarkMode else Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = iconTint.copy(alpha = 0.82f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = tab.host,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = iconTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
-        }
-        IconButton(onClick = onReload, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = if (tab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
-                contentDescription = if (tab.isLoading) "Stop" else "Reload",
-                tint = iconTint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        IconButton(
-            onClick = onDownloads,
-            modifier = Modifier
-                .size(34.dp)
-                .onGloballyPositioned { coords ->
-                    onDownloadIconBounds(coords.boundsInRoot())
-                },
-        ) {
-            DownloadIconWithProgress(
-                isDownloading = isDownloading,
-                progress = downloadProgress,
-                iconTint = iconTint,
-            )
         }
     }
 }

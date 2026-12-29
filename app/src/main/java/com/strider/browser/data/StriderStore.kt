@@ -186,6 +186,7 @@ class StriderStore(context: Context) {
         put("floatingBottomBar", s.floatingBottomBar)
         put("toolbarPosition", s.toolbarPosition.name)
         put("autoHideBars", s.autoHideBars)
+        put("tinySearchBar", s.tinySearchBar)
         put("searchEngine", s.searchEngine.name)
         put("customSearchUrl", s.customSearchUrl)
         put("customHomepage", s.customHomepage)
@@ -220,6 +221,7 @@ class StriderStore(context: Context) {
         floatingBottomBar = o.optBoolean("floatingBottomBar", false),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),
         autoHideBars = o.optBoolean("autoHideBars", false),
+        tinySearchBar = o.optBoolean("tinySearchBar", false),
         searchEngine = o.optString("searchEngine").toEnum(SearchEngine.DUCKDUCKGO),
         customSearchUrl = o.optString("customSearchUrl", "https://duckduckgo.com/?q=%s"),
         customHomepage = o.optString("customHomepage", ""),

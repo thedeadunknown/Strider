@@ -312,6 +312,20 @@ fun ThemeScreen(
                                 viewModel.setAutoHideBars(it)
                             },
                         )
+                        SwitchPreference(
+                            title = "Tiny search bar",
+                            summary = if (settings.autoHideBars) {
+                                "Turn off Auto-hide bars to use Tiny search bar."
+                            } else {
+                                "Shrink address bar to a tiny centered domain pill and hide Menu on scroll."
+                            },
+                            checked = settings.tinySearchBar && !settings.autoHideBars,
+                            enabled = !settings.autoHideBars,
+                            onCheckedChange = {
+                                haptics.tick()
+                                viewModel.setTinySearchBar(it)
+                            },
+                        )
                     }
                 }
             }
