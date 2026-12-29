@@ -30,9 +30,11 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +94,18 @@ fun TabsScreen(
     val backdrop = rememberMiuixBlurBackdrop(state.settings.blurEnabled)
     // Non-state origin & per-card bounds refs so scrolling never triggers extra recompositions.
     val rootOrigin = remember { FloatArray(2) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredTabs = remember(state.tabs, searchOpen, searchQuery) {
+        val q = searchQuery.trim()
+        if (!searchOpen || q.isEmpty()) state.tabs
+        else state.tabs.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.url.contains(q, ignoreCase = true) ||
+                it.host.contains(q, ignoreCase = true)
+        }
+    }
+
     // Observe preview updates so thumbnails appear immediately once captured.
     @Suppress("UNUSED_VARIABLE")
     val previewTick = viewModel.previewVersion
@@ -111,6 +125,24 @@ fun TabsScreen(
                 progressiveBlur = true,
                 title = "Tabs (${state.tabs.size})",
                 actions = {
+                    GlassIconButton(
+                        onClick = {
+                            haptics.tap()
+                            if (searchOpen) {
+                                searchOpen = false
+                                searchQuery = ""
+                            } else {
+                                searchOpen = true
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (searchOpen) "Close search" else "Search tabs",
+                            tint = colorScheme.onBackground,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                     GlassIconButton(onClick = {
                         haptics.confirm()
                         val freshId = viewModel.closeAllTabs()
@@ -209,7 +241,34 @@ fun TabsScreen(
                     }
                 }
 
-                state.tabs.chunked(2).forEach { pair ->
+                if (searchOpen) {
+                    item(key = "tabs_search_bar") {
+                        StriderInputBox(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search open tabs...",
+                        )
+                    }
+                }
+
+                if (filteredTabs.isEmpty() && searchOpen && searchQuery.isNotBlank()) {
+                    item(key = "tabs_search_empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "No matching tabs",
+                                fontSize = 14.sp,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                }
+
+                filteredTabs.chunked(2).forEach { pair ->
                     item(key = pair.joinToString("|") { it.id }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
