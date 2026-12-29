@@ -73,6 +73,8 @@ import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
+import com.strider.browser.ui.components.striderCornerRadius
+import com.strider.browser.ui.components.striderShape
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -242,6 +244,7 @@ fun DownloadsScreen(
                                 haptics.tap()
                                 locationDialogOpen = true
                             },
+                        cornerRadius = striderCornerRadius(16.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -252,7 +255,7 @@ fun DownloadsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(striderShape(10.dp))
                                     .background(colorScheme.primary.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -351,7 +354,7 @@ fun DownloadsScreen(
                     }
                 } else {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -582,6 +585,7 @@ private fun DownloadRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isCompleted) Modifier.clickable(onClick = onOpen) else Modifier),
+        cornerRadius = striderCornerRadius(16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -600,7 +604,7 @@ private fun DownloadRowCard(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(striderShape(12.dp))
                             .background(iconTint.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center,
                     ) {

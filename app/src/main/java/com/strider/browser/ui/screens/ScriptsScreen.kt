@@ -45,6 +45,8 @@ import com.strider.browser.ui.components.StriderGlassDialog
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
+import com.strider.browser.ui.components.striderCornerRadius
+import com.strider.browser.ui.components.striderShape
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -137,7 +139,7 @@ fun ScriptsScreen(
         ) {
             if (scripts.isEmpty()) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = striderCornerRadius(16.dp)) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -170,6 +172,7 @@ fun ScriptsScreen(
                     item(key = script.id) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = striderCornerRadius(16.dp),
                             onClick = {
                                 haptics.tap()
                                 editing = script
@@ -262,8 +265,8 @@ private fun ScriptEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, segBorder, RoundedCornerShape(10.dp)),
+                    .clip(striderShape(10.dp))
+                    .border(1.dp, segBorder, striderShape(10.dp)),
             ) {
                 ScriptType.entries.forEach { entry ->
                     val active = type == entry

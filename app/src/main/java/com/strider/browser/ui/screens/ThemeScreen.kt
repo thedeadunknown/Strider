@@ -37,11 +37,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.strider.browser.model.BrowserSettings
 import com.strider.browser.model.KeyColorOptions
+import com.strider.browser.model.CornerStyle
 import com.strider.browser.model.ThemeMode
 import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.ui.components.overScrollTopAppBar
 import com.strider.browser.ui.components.rememberAppHaptics
 import com.strider.browser.ui.components.rememberMiuixBlurBackdrop
+import com.strider.browser.ui.components.striderCornerRadius
 import com.strider.browser.ui.theme.LocalIsDarkTheme
 import com.strider.browser.viewmodel.StriderViewModel
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -162,6 +164,7 @@ fun ThemeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        cornerRadius = striderCornerRadius(16.dp),
                     ) {
                         SwitchPreference(
                             title = "Follow system",
@@ -261,6 +264,18 @@ fun ThemeScreen(
                                 viewModel.setStatusBarBlur(it)
                             },
                         )
+                        val cornerIdx = CornerStyle.entries.indexOf(settings.cornerStyle).coerceAtLeast(0)
+                        GlassDropdownPreference(
+                            backdrop = backdrop,
+                            title = "Corner style",
+                            summary = "Switch cards, dialogs, tabs & inputs between Squircle and Rectangle.",
+                            items = CornerStyle.entries.map { it.label },
+                            selectedIndex = cornerIdx,
+                            onSelectedIndexChange = { idx ->
+                                haptics.tick()
+                                CornerStyle.entries.getOrNull(idx)?.let { viewModel.setCornerStyle(it) }
+                            },
+                        )
                     }
                 }
 
@@ -353,6 +368,7 @@ private fun ThemeSettingsGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            cornerRadius = striderCornerRadius(16.dp),
             content = content,
         )
     }
@@ -375,7 +391,7 @@ private fun ThemeModePreviewCard(
             role = Role.RadioButton,
             onClick = onClick,
         ),
-        cornerRadius = 26.dp,
+        cornerRadius = striderCornerRadius(26.dp),
         insideMargin = PaddingValues(bottom = 6.dp),
         colors = CardDefaults.defaultColors(color = Color.Transparent),
     ) {
