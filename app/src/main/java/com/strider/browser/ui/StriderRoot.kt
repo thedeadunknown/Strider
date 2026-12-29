@@ -660,7 +660,7 @@ private fun StriderRoot(
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
     val recordMenuBackdrop = state.menuSheetOpen
     val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && s.blurEnabled
-    val recordWebMiuixBackdrop = recordMenuBackdrop || (recordWebStatusBlur && viewModel.activeWebScrolled)
+    val recordWebMiuixBackdrop = recordMenuBackdrop || recordWebStatusBlur
     // NEVER pass navGlassBackdrop to FloatingAddressPill: it lives inside navGlassBackdrop,
     // which causes infinite recursive RenderNode drawing during exit animations.
     // Keep pageSceneBackdrop active across zoom transitions so the search bar never drops its glass blur.
@@ -683,11 +683,12 @@ private fun StriderRoot(
         !state.addressEditorOpen &&
         !state.menuSheetOpen
     val barsCollapsed = canCollapseBottomBars && state.barsHiddenByScroll
-    val statusScrolledProgress by animateFloatAsState(
-        targetValue = if (showAddressPillOnBrowse && !tabsOpen && viewModel.activeWebScrolled) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "statusScrolledProgress",
-    )
+    val statusInsetPx = with(density) { statusInset.toPx() }.coerceAtLeast(1f)
+    val statusScrolledProgress = if (showAddressPillOnBrowse && !tabsOpen) {
+        (viewModel.activeWebScrollY.toFloat() / statusInsetPx).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     // Crisp, clearly readable 3-stage collapse (Back -> Home|Tabs -> Menu + pill drop).
     val collapseProgress by animateFloatAsState(
         targetValue = if (barsCollapsed) 1f else 0f,
@@ -971,9 +972,6 @@ private fun StriderRoot(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        // At scrollY == 0, website starts cleanly below the solid status bar;
-                                        // on scroll down, glides smoothly up behind the live blurred status bar.
-                                        translationY = statusInset.toPx() * (1f - statusScrolledProgress)
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
                                     .then(if (webMiuixBackdrop != null && recordWebMiuixBackdrop) Modifier.miuixLayerBackdrop(webMiuixBackdrop) else Modifier),
@@ -1223,6 +1221,8 @@ private fun StriderRoot(
             val statusBlurDp = 4f
             val useLiveStatusBlur = webMiuixBackdrop != null && s.blurEnabled && sp > 0.01f
             val baseTint = if (isDark) Color.Black else surfaceColor
+            val topAlpha = 1f + ((if (isDark) 0.56f else 0.62f) - 1f) * sp
+            val midAlpha = 1f + ((if (isDark) 0.22f else 0.26f) - 1f) * sp
             if (useLiveStatusBlur && webMiuixBackdrop != null) {
                 Box(
                     modifier = Modifier
@@ -1237,8 +1237,8 @@ private fun StriderRoot(
                         )
                         .background(
                             Brush.verticalGradient(
-                                0f to baseTint.copy(alpha = 1f - (1f - (if (isDark) 0.56f else 0.62f)) * sp),
-                                0.65f to baseTint.copy(alpha = (if (isDark) 0.22f else 0.26f) * sp),
+                                0f to baseTint.copy(alpha = topAlpha),
+                                0.65f to baseTint.copy(alpha = midAlpha),
                                 1f to Color.Transparent,
                             ),
                         ),

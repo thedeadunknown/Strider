@@ -59,21 +59,14 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val historySnapshots = mutableMapOf<String, LinkedHashMap<String, ImageBitmap>>()
     private val tabScrollY = mutableMapOf<String, Int>()
 
-    var activeWebScrolled by mutableStateOf(false)
+    var activeWebScrollY by mutableIntStateOf(0)
         private set
 
     fun setTabScrollY(tabId: String, scrollY: Int) {
-        tabScrollY[tabId] = scrollY
-        if (tabId == uiState.activeTabId) {
-            // Hysteresis prevents bouncing when scrolling slowly near the top of a page.
-            val nextScrolled = when {
-                scrollY > 40 -> true
-                scrollY <= 4 -> false
-                else -> activeWebScrolled
-            }
-            if (activeWebScrolled != nextScrolled) {
-                activeWebScrolled = nextScrolled
-            }
+        val clamped = scrollY.coerceAtLeast(0)
+        tabScrollY[tabId] = clamped
+        if (tabId == uiState.activeTabId && activeWebScrollY != clamped) {
+            activeWebScrollY = clamped
         }
     }
 
@@ -508,7 +501,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
-        if (select) activeWebScrolled = false
+        if (select) activeWebScrollY = 0
         persistTabsIfEnabled()
         return tab.id
     }
@@ -521,7 +514,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             barsHiddenByScroll = false,
             findState = FindState(),
         )
-        activeWebScrolled = (tabScrollY[tabId] ?: (webViews[tabId]?.scrollY ?: 0)) > 12
+        activeWebScrollY = (tabScrollY[tabId] ?: (webViews[tabId]?.scrollY ?: 0)).coerceAtLeast(0)
         persistTabsIfEnabled()
     }
 
