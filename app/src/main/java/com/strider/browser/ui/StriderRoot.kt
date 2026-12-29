@@ -470,18 +470,23 @@ private fun StriderRoot(
                 tabsOpen = true
                 scope.launch {
                     if (!isKnownVisible) {
-                        tabsListState.scrollToItem(activeRowItemIdx)
-                        if (activeRowItemIdx > 0) {
+                        if (activeRowItemIdx > 2) {
+                            tabsListState.scrollToItem(activeRowItemIdx)
                             withFrameNanos { }
                             val limit = tabsScrollBehavior.state.heightOffsetLimit
                             if (limit.isFinite() && limit < 0f) {
                                 tabsScrollBehavior.state.heightOffset = limit
                             }
+                        } else {
+                            tabsListState.scrollToItem(0)
+                            tabsScrollBehavior.state.heightOffset = 0f
                         }
                         withFrameNanos { }
                         tabCardBoundsMap[activeTab.id]?.let { measured ->
                             if (!measured.isEmpty) activeZoomBounds = measured
                         }
+                    } else if (tabsListState.firstVisibleItemIndex == 0 && tabsListState.firstVisibleItemScrollOffset == 0) {
+                        tabsScrollBehavior.state.heightOffset = 0f
                     }
                     isZoomAnimating = true
                     tabsProgress.snapTo(0f)
@@ -506,18 +511,23 @@ private fun StriderRoot(
                     tabsLayerVisible = true
                     tabsOpen = true
                     if (!isKnownVisible) {
-                        tabsListState.scrollToItem(activeRowItemIdx)
-                        if (activeRowItemIdx > 0) {
+                        if (activeRowItemIdx > 2) {
+                            tabsListState.scrollToItem(activeRowItemIdx)
                             withFrameNanos { }
                             val limit = tabsScrollBehavior.state.heightOffsetLimit
                             if (limit.isFinite() && limit < 0f) {
                                 tabsScrollBehavior.state.heightOffset = limit
                             }
+                        } else {
+                            tabsListState.scrollToItem(0)
+                            tabsScrollBehavior.state.heightOffset = 0f
                         }
                         withFrameNanos { }
                         tabCardBoundsMap[activeTab.id]?.let { measured ->
                             if (!measured.isEmpty) activeZoomBounds = measured
                         }
+                    } else if (tabsListState.firstVisibleItemIndex == 0 && tabsListState.firstVisibleItemScrollOffset == 0) {
+                        tabsScrollBehavior.state.heightOffset = 0f
                     }
                     isZoomAnimating = true
                     tabsProgress.snapTo(0f)
