@@ -98,6 +98,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -660,8 +661,9 @@ private fun StriderRoot(
 
     val isWebTabActive = !state.activeTab.isStartPage
     val showAddressPillOnBrowse = !tabsOpen && isWebTabActive
+    val statusBlurActive = s.blurEnabled && s.statusBarBlur
     val recordMenuBackdrop = state.menuSheetOpen
-    val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && s.blurEnabled
+    val recordWebStatusBlur = showAddressPillOnBrowse && !tabsOpen && statusBlurActive
     val recordWebMiuixBackdrop = recordMenuBackdrop || recordWebStatusBlur
     // NEVER pass navGlassBackdrop to FloatingAddressPill: it lives inside navGlassBackdrop,
     // which causes infinite recursive RenderNode drawing during exit animations.
@@ -969,6 +971,7 @@ private fun StriderRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .padding(top = if (statusBlurActive) 0.dp else statusInset)
                                     .graphicsLayer {
                                         // Keep WebView stationary (translationY = 0f) so Chromium's compositor
                                         // scroll and touch coordinates NEVER fight each other on slow scrolls.
@@ -980,7 +983,7 @@ private fun StriderRoot(
                                     BrowserWebView(
                                         tab = activeTab,
                                         viewModel = viewModel,
-                                        statusInsetDp = statusInsetDpInt,
+                                        statusInsetDp = if (statusBlurActive) statusInsetDpInt else 0,
                                         onRequestFileChooser = onRequestFileChooser,
                                         onShowCustomView = { view, cb ->
                                             customVideoView = view
@@ -1046,7 +1049,7 @@ private fun StriderRoot(
                                 WebsiteStatusBarOverlay(
                                     viewModel = viewModel,
                                     webMiuixBackdrop = webMiuixBackdrop,
-                                    blurEnabled = s.blurEnabled,
+                                    blurEnabled = statusBlurActive,
                                     isDark = isDark,
                                     surfaceColor = surfaceColor,
                                     statusInset = statusInset,
@@ -2605,6 +2608,8 @@ private fun BrowserWebView(
     onPageVisualReady: (WebView?, String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val latestStatusInsetDp by rememberUpdatedState(statusInsetDp)
+    val latestDesktopMode by rememberUpdatedState(tab.desktopMode)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -2741,14 +2746,14 @@ private fun BrowserWebView(
                                     wv.evaluateJavascript(AdBlocker.DOCUMENT_START_SHIELD_JS, null)
                                 }
                                 viewModel.injectEarlyAdBlockCosmetics(wv, u)
-                                injectStatusBarTopPadding(wv, statusInsetDp, tab.desktopMode)
+                                injectStatusBarTopPadding(wv, latestStatusInsetDp, latestDesktopMode)
                             }
                         }
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
                             super.onPageCommitVisible(view, url)
                             viewModel.markPageCommitted(tab.id, url ?: view?.url)
-                            view?.let { injectStatusBarTopPadding(it, statusInsetDp, tab.desktopMode) }
+                            view?.let { injectStatusBarTopPadding(it, latestStatusInsetDp, latestDesktopMode) }
                             onPageVisualReady(view, url)
                         }
 
@@ -2770,12 +2775,16 @@ private fun BrowserWebView(
                             onPageVisualReady(view, u)
                             view?.let {
                                 viewModel.injectScriptsAndStyles(it, u)
-                                injectStatusBarTopPadding(it, statusInsetDp, tab.desktopMode)
+                                injectStatusBarTopPadding(it, latestStatusInsetDp, latestDesktopMode)
                             }
                             view?.postDelayed({
                                 viewModel.captureTabPreview(tab.id)
                                 viewModel.capturePageSnapshot(tab.id, u, requireCommitted = true)
+                                injectStatusBarTopPadding(view, latestStatusInsetDp, latestDesktopMode)
                             }, 350L)
+                            view?.postDelayed({
+                                injectStatusBarTopPadding(view, latestStatusInsetDp, latestDesktopMode)
+                            }, 1200L)
                         }
 
                         override fun doUpdateVisitedHistory(
@@ -3038,13 +3047,28 @@ private fun injectStatusBarTopPadding(
           if(!h)return;
           var id='__strider_status_pad';
           var st=d.getElementById(id);
-          var css=${padPx}>0?'html{padding-top:${padPx}px!important;}':'';
-          if(st){if(st.textContent!==css)st.textContent=css;return;}
-          if(!css)return;
-          st=d.createElement('style');
-          st.id=id;
-          st.textContent=css;
-          (d.head||h).appendChild(st);
+          var attr='data-strider-fixed-top';
+          var css=${padPx}>0?'html{padding-top:${padPx}px!important;}['+attr+'="1"]{top:${padPx}px!important;}':'';
+          if(${padPx}===0){
+            if(st)st.textContent='';
+            var old=d.querySelectorAll('['+attr+']');
+            for(var j=0;j<old.length;j++)old[j].removeAttribute(attr);
+            return;
+          }
+          if(!st){st=d.createElement('style');st.id=id;(d.head||h).appendChild(st);}
+          if(st.textContent!==css)st.textContent=css;
+          var vw=window.innerWidth||d.documentElement.clientWidth||0;
+          var els=d.querySelectorAll('ytm-mobile-topbar-renderer,#header-bar,.mobile-topbar-header,header,nav,[role="banner"]');
+          for(var i=0;i<els.length;i++){
+            var el=els[i];
+            if(!el||!el.getBoundingClientRect)continue;
+            var cs=window.getComputedStyle(el);
+            if(cs.position!=='fixed')continue;
+            var r=el.getBoundingClientRect();
+            if(r.height>=28&&r.height<=88&&r.width>=vw*0.75&&r.top>=-4&&r.top<=4){
+              el.setAttribute(attr,'1');
+            }
+          }
         })();
     """.trimIndent()
     webView.evaluateJavascript(js, null)

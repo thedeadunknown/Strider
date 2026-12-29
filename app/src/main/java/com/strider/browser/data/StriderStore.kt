@@ -181,6 +181,7 @@ class StriderStore(context: Context) {
         put("pureBlack", s.pureBlack)
         put("blurEnabled", s.blurEnabled)
         put("blurIntensity", s.blurIntensity)
+        put("statusBarBlur", s.statusBarBlur)
         put("liquidGlassEnabled", s.liquidGlassEnabled)
         put("floatingBottomBar", s.floatingBottomBar)
         put("toolbarPosition", s.toolbarPosition.name)
@@ -214,6 +215,7 @@ class StriderStore(context: Context) {
         pureBlack = o.optBoolean("pureBlack", false),
         blurEnabled = o.optBoolean("blurEnabled", true),
         blurIntensity = o.optInt("blurIntensity", 7).coerceIn(2, 20),
+        statusBarBlur = o.optBoolean("statusBarBlur", true),
         liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
         floatingBottomBar = o.optBoolean("floatingBottomBar", false),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),

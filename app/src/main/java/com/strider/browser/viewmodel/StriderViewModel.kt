@@ -384,6 +384,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     fun setPureBlack(enabled: Boolean) = updateSettings { it.copy(pureBlack = enabled) }
     fun setBlurEnabled(enabled: Boolean) = updateSettings { it.copy(blurEnabled = enabled) }
     fun setBlurIntensity(dp: Int) = updateSettings { it.copy(blurIntensity = dp.coerceIn(2, 20)) }
+    fun setStatusBarBlur(enabled: Boolean) = updateSettings { it.copy(statusBarBlur = enabled) }
     fun setLiquidGlassEnabled(enabled: Boolean) = updateSettings { it.copy(liquidGlassEnabled = enabled) }
     fun setFloatingBottomBar(enabled: Boolean) = updateSettings { it.copy(floatingBottomBar = enabled) }
 

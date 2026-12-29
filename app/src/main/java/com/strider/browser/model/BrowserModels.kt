@@ -146,6 +146,7 @@ data class BrowserSettings(
     val pureBlack: Boolean = false,
     val blurEnabled: Boolean = true,
     val blurIntensity: Int = 7,
+    val statusBarBlur: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
     val floatingBottomBar: Boolean = false,
     // Browser customization

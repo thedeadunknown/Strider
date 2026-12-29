@@ -247,6 +247,20 @@ fun ThemeScreen(
                                 )
                             },
                         )
+                        SwitchPreference(
+                            title = "Status bar blur",
+                            summary = if (settings.blurEnabled) {
+                                "Progressive blur behind the status bar on scroll. Turn off for a solid black bar."
+                            } else {
+                                "Turn Blur on to enable status bar blur."
+                            },
+                            checked = settings.statusBarBlur && settings.blurEnabled,
+                            enabled = settings.blurEnabled,
+                            onCheckedChange = {
+                                haptics.tick()
+                                viewModel.setStatusBarBlur(it)
+                            },
+                        )
                     }
                 }
 
