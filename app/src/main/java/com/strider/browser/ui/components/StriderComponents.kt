@@ -125,7 +125,7 @@ enum class HeroTone {
     NEUTRAL,
 }
 
-/** Exact KernelSU v3.3.2 KernelHeroCard styled for Strider. */
+/** Exact KernelSU v3.3.2 KernelHeroCard styled for Webee. */
 @Composable
 fun StriderHeroCard(
     title: String,

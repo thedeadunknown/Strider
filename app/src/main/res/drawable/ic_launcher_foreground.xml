@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal compass/arrow mark for Strider -->
+    <!-- Minimal compass/arrow mark for Webee -->
     <path
         android:fillColor="#8EC5FC"
         android:pathData="M54,28 L75,74 L54,62 L33,74 Z" />

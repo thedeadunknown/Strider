@@ -264,7 +264,7 @@ fun ThemeScreen(
                     }
                 }
 
-                // Navigation group (KernelSU v3.3.2 GlassNavigationBar vs Liquid pill + Strider bar controls)
+                // Navigation group (KernelSU v3.3.2 GlassNavigationBar vs Liquid pill + Webee bar controls)
                 item(key = "navigation") {
                     Spacer(Modifier.height(6.dp))
                     ThemeSettingsGroup(title = "Navigation") {

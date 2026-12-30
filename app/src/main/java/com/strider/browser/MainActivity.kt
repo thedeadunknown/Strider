@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
                         }
                 },
                 onExportBackup = {
-                    exportBackupLauncher.launch("strider-backup.json")
+                    exportBackupLauncher.launch("webee-backup.json")
                 },
                 onImportBackup = {
                     importBackupLauncher.launch(arrayOf("application/json", "text/plain"))

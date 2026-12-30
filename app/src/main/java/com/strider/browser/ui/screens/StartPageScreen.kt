@@ -112,7 +112,7 @@ fun StartPageScreen(
                 expandable = true,
                 backdrop = backdrop,
                 progressiveBlur = true,
-                title = if (tab.isIncognito) "Private tab" else "Strider",
+                title = if (tab.isIncognito) "Private tab" else "Webee",
                 actions = {
                     GlassIconButton(onClick = {
                         haptics.tap()
@@ -592,7 +592,7 @@ private fun AddShortcutDialog(
     StriderGlassDialog(
         show = show,
         title = "Add shortcut",
-        summary = "Pin a website to Strider's start page.",
+        summary = "Pin a website to Webee's start page.",
         backdrop = backdrop,
         bottomPadding = bottomPadding,
         onDismissRequest = onDismiss,

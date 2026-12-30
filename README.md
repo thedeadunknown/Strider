@@ -1,4 +1,4 @@
-# Strider
+# Webee
 
 A lightweight (~3.2 MB) Android WebView browser built with Kotlin, **KernelSU Miuix**, and **Kyant0 `AndroidLiquidGlass`**.
 
@@ -39,7 +39,7 @@ KEY_PASSWORD
 
 ### GitHub Actions
 
-Every push to `main` (or manual dispatch) runs [`.github/workflows/build.yml`](.github/workflows/build.yml), reports the APK size in the job summary, and uploads `Strider-release-apk` under **Actions → Artifacts**. Pushing a `v*` tag also attaches `Strider-release.apk` to a GitHub Release.
+Every push to `main` (or manual dispatch) runs [`.github/workflows/build.yml`](.github/workflows/build.yml), reports the APK size in the job summary, and uploads `Webee-release-apk` under **Actions → Artifacts**. Pushing a `v*` tag also attaches `Webee-release.apk` to a GitHub Release.
 
 Configure these repository secrets for signed release builds:
 

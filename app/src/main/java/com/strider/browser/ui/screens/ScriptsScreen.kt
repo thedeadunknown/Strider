@@ -289,7 +289,7 @@ private fun ScriptEditorDialog(
             StriderInputBox(
                 value = code,
                 onValueChange = { code = it },
-                placeholder = if (type == ScriptType.CSS) "body { font-size: 16px; }" else "console.log('Strider');",
+                placeholder = if (type == ScriptType.CSS) "body { font-size: 16px; }" else "console.log('Webee');",
                 singleLine = false,
                 minHeight = 110.dp,
             )

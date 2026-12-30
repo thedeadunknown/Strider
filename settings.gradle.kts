@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Strider"
+rootProject.name = "Webee"
 include(":app")

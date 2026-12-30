@@ -221,7 +221,7 @@ fun SettingsScreen(
                     }
                     ArrowPreference(
                         title = "Homepage",
-                        summary = s.customHomepage.ifBlank { "Strider Start Page" },
+                        summary = s.customHomepage.ifBlank { "Webee Start Page" },
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Home,
@@ -237,7 +237,7 @@ fun SettingsScreen(
                     )
                     SwitchPreference(
                         title = "Restore previous tabs",
-                        summary = "Reopen non-private tabs when Strider restarts.",
+                        summary = "Reopen non-private tabs when Webee restarts.",
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Restore,
@@ -528,7 +528,7 @@ fun SettingsScreen(
                     )
                     ArrowPreference(
                         title = "Import backup",
-                        summary = "Restore from a Strider JSON backup.",
+                        summary = "Restore from a Webee JSON backup.",
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Download,
@@ -544,7 +544,7 @@ fun SettingsScreen(
                     )
                     ArrowPreference(
                         title = "About",
-                        summary = "Strider ${BuildConfig.VERSION_NAME} · Lightweight WebView browser",
+                        summary = "Webee ${BuildConfig.VERSION_NAME} · Lightweight WebView browser",
                         startAction = {
                             Icon(
                                 imageVector = Icons.Rounded.Info,
@@ -566,7 +566,7 @@ fun SettingsScreen(
     StriderGlassDialog(
         show = homepageDialogOpen,
         title = "Custom homepage",
-        summary = "Leave blank to use Strider Start Page.",
+        summary = "Leave blank to use Webee Start Page.",
         backdrop = backdrop,
         onDismissRequest = { homepageDialogOpen = false },
     ) {
