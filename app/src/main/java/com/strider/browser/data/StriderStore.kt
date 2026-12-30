@@ -19,7 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class StriderStore(context: Context) {
-    private val prefs = context.getSharedPreferences("strider_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("webee_prefs", Context.MODE_PRIVATE)
 
     fun loadSettings(): BrowserSettings {
         val raw = prefs.getString(KEY_SETTINGS, null) ?: return BrowserSettings()

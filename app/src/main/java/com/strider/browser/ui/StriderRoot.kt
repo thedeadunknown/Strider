@@ -2858,7 +2858,7 @@ private fun BrowserWebView(
                                 return blocked
                             }
                         },
-                        "__striderShields",
+                        "__webeeShields",
                     )
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                         val registered = runCatching {
@@ -3252,9 +3252,9 @@ private fun injectStatusBarTopPadding(
         (function(){
           var d=document,h=d.documentElement||d.head;
           if(!h)return;
-          var id='__strider_status_pad';
+          var id='__webee_status_pad';
           var st=d.getElementById(id);
-          var attr='data-strider-fixed-top';
+          var attr='data-webee-fixed-top';
           var css=${padPx}>0?'html{padding-top:${padPx}px!important;}['+attr+'="1"]{top:${padPx}px!important;}':'';
           if(${padPx}===0){
             if(st)st.textContent='';

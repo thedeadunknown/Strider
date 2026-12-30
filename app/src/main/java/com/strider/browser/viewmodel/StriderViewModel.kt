@@ -932,11 +932,11 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 html { filter: invert(0.9) hue-rotate(180deg) !important; background: #111 !important; }
                 img, video, picture, canvas, svg, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }
             """.trimIndent()
-            injectCss(webView, "strider-force-dark", darkCss)
+            injectCss(webView, "webee-force-dark", darkCss)
         }
         uiState.scripts.filter { it.enabled && hostMatches(host, it.hostPattern) }.forEach { script ->
             when (script.type) {
-                ScriptType.CSS -> injectCss(webView, "strider-css-${script.id}", script.code)
+                ScriptType.CSS -> injectCss(webView, "webee-css-${script.id}", script.code)
                 ScriptType.JS -> webView.evaluateJavascript(script.code, null)
             }
         }

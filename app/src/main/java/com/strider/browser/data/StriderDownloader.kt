@@ -466,8 +466,8 @@ object StriderDownloader {
  * channel when a download finishes (with tap-to-open) or fails.
  */
 object DownloadNotifications {
-    private const val CHANNEL_PROGRESS = "strider_downloads_progress"
-    private const val CHANNEL_DONE = "strider_downloads_done"
+    private const val CHANNEL_PROGRESS = "webee_downloads_progress"
+    private const val CHANNEL_DONE = "webee_downloads_done"
 
     private fun notificationId(downloadId: String): Int = 0x53440000 xor downloadId.hashCode()
 

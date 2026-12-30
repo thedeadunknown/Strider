@@ -46,7 +46,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.strider.browser.BuildConfig
+import com.webee.browser.BuildConfig
 import com.strider.browser.model.BrowserUiState
 import com.strider.browser.model.SearchEngine
 import com.strider.browser.model.UserAgentPreset

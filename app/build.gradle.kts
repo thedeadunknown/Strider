@@ -14,7 +14,7 @@ val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
     file(releaseKeystorePath).exists()
 
 android {
-    namespace = "com.strider.browser"
+    namespace = "com.webee.browser"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.strider.browser"
+        applicationId = "com.webee.browser"
         minSdk = 29
         // Match LastWave-Native (9f7a493) targetSdk so OxygenOS/ColorOS delivers predictive back progress consistently.
         targetSdk = 35
