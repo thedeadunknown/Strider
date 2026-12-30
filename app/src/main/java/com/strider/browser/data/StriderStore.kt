@@ -221,7 +221,7 @@ class StriderStore(context: Context) {
         blurIntensity = o.optInt("blurIntensity", 7).coerceIn(2, 20),
         statusBarBlur = o.optBoolean("statusBarBlur", true),
         liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
-        floatingBottomBar = o.optBoolean("floatingBottomBar", false),
+        floatingBottomBar = o.optBoolean("floatingBottomBar", true),
         toolbarPosition = o.optString("toolbarPosition").toEnum(ToolbarPosition.BOTTOM),
         autoHideBars = o.optBoolean("autoHideBars", false),
         tinySearchBar = o.optBoolean("tinySearchBar", false),

@@ -148,7 +148,7 @@ data class BrowserSettings(
     val blurIntensity: Int = 7,
     val statusBarBlur: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
-    val floatingBottomBar: Boolean = false,
+    val floatingBottomBar: Boolean = true,
     // Browser customization
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     val autoHideBars: Boolean = false,
