@@ -1,6 +1,6 @@
 # Webee
 
-A lightweight (~4.9 MB R8-shrunk) Android `WebView` browser (`com.webee.browser`) built with Kotlin, **KernelSU v3.3.2 Miuix (`0.9.5-rc06`)**, **Kyant0 `AndroidLiquidGlass`**, and **Brave's open-source `adblock-rust` engine**.
+A lightweight (~8.3 MB R8-shrunk) Android `WebView` browser (`com.webee.browser`) built with Kotlin, **KernelSU v3.3.2 Miuix (`0.9.5-rc06`)**, **Kyant0 `AndroidLiquidGlass`**, and **Brave's open-source `adblock-rust` engine**.
 
 ## Features
 
