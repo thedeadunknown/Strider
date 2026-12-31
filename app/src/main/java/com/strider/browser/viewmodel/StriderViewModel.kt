@@ -47,6 +47,8 @@ import com.strider.browser.model.ToolbarPosition
 import com.strider.browser.model.UserAgentPreset
 import com.strider.browser.model.UserScript
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -55,6 +57,11 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val erudaScript: String by lazy {
         runCatching {
             app.assets.open("devtools/eruda.min.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+    }
+    private val scriptsToolScript: String by lazy {
+        runCatching {
+            app.assets.open("devtools/webee-scripts-tool.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
     }
     private val webViews = mutableMapOf<String, WebView>()
@@ -735,7 +742,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun injectDevTools(webView: WebView, isDark: Boolean, openPanel: Boolean) {
         val themeName = if (isDark) "Dark" else "Light"
-        val showClause = if (openPanel) "window.eruda.show();" else ""
+        val showClause = if (openPanel) "window.eruda.show('scripts');" else ""
         val initSnippet = """
             (function() {
               try {
@@ -746,7 +753,7 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                     autoScale: true,
                     tool: ['console', 'elements', 'network', 'resources', 'sources', 'info', 'snippets'],
                     defaults: {
-                      displaySize: 55,
+                      displaySize: 60,
                       transparency: 0.97,
                       theme: '$themeName'
                     }
@@ -763,24 +770,141 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                     if (dt && dt.config && dt.config.set) dt.config.set('theme', '$themeName');
                   } catch (e) {}
                 }
+                if (window.__webeeScriptsTool && !window.eruda.get('scripts')) {
+                  window.eruda.add(window.__webeeScriptsTool);
+                  try {
+                    var sr = window.eruda._shadowRoot;
+                    if (sr) {
+                      var tabBar = sr.querySelector('.luna-tab-tabs');
+                      if (tabBar) {
+                        var items = tabBar.querySelectorAll('.luna-tab-item');
+                        for (var i = 0; i < items.length; i++) {
+                          if ((items[i].textContent || '').trim().toLowerCase() === 'scripts') {
+                            var target = items.length > 1 ? items[1] : null;
+                            if (target && target !== items[i]) tabBar.insertBefore(items[i], target);
+                            break;
+                          }
+                        }
+                      }
+                    }
+                  } catch (e) {}
+                }
                 $showClause
               } catch (e) {
                 console.error('[Webee DevTools]', e);
               }
             })();
         """.trimIndent()
-        webView.evaluateJavascript("Boolean(window.eruda && window.eruda._isInit)") { result ->
+        webView.evaluateJavascript("Boolean(window.eruda && window.eruda._isInit && window.eruda.get('scripts'))") { result ->
             if (result == "true") {
                 webView.evaluateJavascript(initSnippet, null)
             } else {
                 val bundle = erudaScript
+                val scriptsPlugin = scriptsToolScript
                 if (bundle.isBlank()) {
                     showNotice("DevTools bundle missing", isError = true)
                     return@evaluateJavascript
                 }
-                webView.evaluateJavascript("$bundle;\n$initSnippet", null)
+                webView.evaluateJavascript("$bundle;\n$scriptsPlugin;\n$initSnippet", null)
             }
         }
+    }
+
+    fun fetchScriptForDevTools(tabId: String, rawUrl: String, requestId: String) {
+        val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        if (!tab.devToolsEnabled) return
+        val wv = webViews[tabId] ?: return
+        val scheme = runCatching { Uri.parse(rawUrl).scheme?.lowercase() }.getOrNull()
+        if (scheme != "http" && scheme != "https") {
+            deliverDevToolsFetchResult(
+                wv,
+                requestId,
+                JSONObject().put("ok", false).put("error", "Unsupported URL scheme").toString(),
+            )
+            return
+        }
+        val referer = tab.url
+        val userAgent = wv.settings.userAgentString.orEmpty()
+        viewModelScope.launch(Dispatchers.IO) {
+            val payload = runCatching {
+                val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 10_000
+                    readTimeout = 12_000
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/javascript, text/javascript, application/json, */*;q=0.1")
+                    if (userAgent.isNotBlank()) setRequestProperty("User-Agent", userAgent)
+                    if (referer.startsWith("http")) setRequestProperty("Referer", referer)
+                    val cookie = runCatching { CookieManager.getInstance().getCookie(rawUrl) }.getOrNull()
+                    if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
+                }
+                try {
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val maxBytes = 2 * 1024 * 1024
+                    val buf = java.io.ByteArrayOutputStream()
+                    var truncated = false
+                    stream?.use { input ->
+                        val chunk = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(chunk)
+                            if (read <= 0) break
+                            val keep = minOf(read, maxBytes - total)
+                            if (keep > 0) {
+                                buf.write(chunk, 0, keep)
+                                total += keep
+                            }
+                            if (total >= maxBytes) {
+                                truncated = true
+                                break
+                            }
+                        }
+                    }
+                    val ct = conn.contentType.orEmpty()
+                    val charsetName = Regex("charset=([^;\\s]+)", RegexOption.IGNORE_CASE)
+                        .find(ct)?.groupValues?.getOrNull(1)?.trim('"', '\'')
+                    val charset = runCatching {
+                        if (!charsetName.isNullOrBlank()) java.nio.charset.Charset.forName(charsetName) else Charsets.UTF_8
+                    }.getOrDefault(Charsets.UTF_8)
+                    if (code in 200..299) {
+                        JSONObject()
+                            .put("ok", true)
+                            .put("status", code)
+                            .put("contentType", ct)
+                            .put("truncated", truncated)
+                            .put("code", String(buf.toByteArray(), charset))
+                            .toString()
+                    } else {
+                        JSONObject()
+                            .put("ok", false)
+                            .put("error", "HTTP $code")
+                            .toString()
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrElse { err ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("error", err.localizedMessage ?: err.javaClass.simpleName)
+                    .toString()
+            }
+            launch(Dispatchers.Main) {
+                if (webViews[tabId] === wv) {
+                    deliverDevToolsFetchResult(wv, requestId, payload)
+                }
+            }
+        }
+    }
+
+    private fun deliverDevToolsFetchResult(webView: WebView, requestId: String, payloadJson: String) {
+        val reqQuoted = JSONObject.quote(requestId)
+        val payloadQuoted = JSONObject.quote(payloadJson)
+        webView.evaluateJavascript(
+            "if(window.__webeeOnScriptFetched){window.__webeeOnScriptFetched($reqQuoted,$payloadQuoted);}",
+            null,
+        )
     }
 
     private fun destroyDevTools(webView: WebView) {

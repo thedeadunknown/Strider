@@ -2879,6 +2879,18 @@ private fun BrowserWebView(
                         },
                         "__webeeShields",
                     )
+                    addJavascriptInterface(
+                        object {
+                            @JavascriptInterface
+                            fun fetchScript(url: String?, requestId: String?) {
+                                if (url.isNullOrBlank() || requestId.isNullOrBlank()) return
+                                post {
+                                    viewModel.fetchScriptForDevTools(tab.id, url, requestId)
+                                }
+                            }
+                        },
+                        "__webeeDevTools",
+                    )
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                         val registered = runCatching {
                             WebViewCompat.addDocumentStartJavaScript(
