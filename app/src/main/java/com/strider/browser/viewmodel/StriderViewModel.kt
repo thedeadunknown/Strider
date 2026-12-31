@@ -52,6 +52,11 @@ import java.nio.charset.StandardCharsets
 
 class StriderViewModel(app: Application) : AndroidViewModel(app) {
     private val store = StriderStore(app)
+    private val erudaScript: String by lazy {
+        runCatching {
+            app.assets.open("devtools/eruda.min.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+    }
     private val webViews = mutableMapOf<String, WebView>()
     private val downloadJobs = mutableMapOf<String, Job>()
     private val previewDir = File(app.cacheDir, "tab_thumbs").apply { mkdirs() }
@@ -692,6 +697,107 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         }
         persistTabsIfEnabled()
         showNotice(if (nextDesktop) "Desktop site enabled" else "Mobile site enabled")
+    }
+
+    fun toggleDevTools(isDark: Boolean) {
+        val tab = uiState.activeTab
+        if (tab.isStartPage) {
+            showNotice("Open a website to use DevTools")
+            return
+        }
+        if (!uiState.settings.javascriptEnabled) {
+            showNotice("Enable JavaScript in Settings to use DevTools", isError = true)
+            return
+        }
+        val nextEnabled = !tab.devToolsEnabled
+        updateTab(tab.id) { it.copy(devToolsEnabled = nextEnabled) }
+        if (nextEnabled) {
+            uiState = uiState.copy(barsHiddenByScroll = false)
+            webViews[tab.id]?.let { wv ->
+                injectDevTools(wv, isDark = isDark, openPanel = true)
+            }
+            showNotice("DevTools enabled")
+        } else {
+            webViews[tab.id]?.let { wv ->
+                destroyDevTools(wv)
+            }
+            showNotice("DevTools disabled")
+        }
+    }
+
+    fun injectDevToolsIfEnabled(webView: WebView, tabId: String, isDark: Boolean) {
+        val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        if (!tab.devToolsEnabled || tab.isStartPage || !uiState.settings.javascriptEnabled) return
+        val currentUrl = webView.url ?: tab.url
+        if (currentUrl.isBlank() || currentUrl.equals("about:blank", ignoreCase = true)) return
+        injectDevTools(webView, isDark = isDark, openPanel = false)
+    }
+
+    private fun injectDevTools(webView: WebView, isDark: Boolean, openPanel: Boolean) {
+        val themeName = if (isDark) "Dark" else "Light"
+        val showClause = if (openPanel) "window.eruda.show();" else ""
+        val initSnippet = """
+            (function() {
+              try {
+                if (!window.eruda) return;
+                if (!window.eruda._isInit) {
+                  window.eruda.init({
+                    useShadowDom: true,
+                    autoScale: true,
+                    tool: ['console', 'elements', 'network', 'resources', 'sources', 'info', 'snippets'],
+                    defaults: {
+                      displaySize: 55,
+                      transparency: 0.97,
+                      theme: '$themeName'
+                    }
+                  });
+                  try {
+                    window.eruda.position({
+                      x: Math.max(8, window.innerWidth - 52),
+                      y: Math.max(8, window.innerHeight - 64)
+                    });
+                  } catch (e) {}
+                } else {
+                  try {
+                    var dt = window.eruda.get && window.eruda.get();
+                    if (dt && dt.config && dt.config.set) dt.config.set('theme', '$themeName');
+                  } catch (e) {}
+                }
+                $showClause
+              } catch (e) {
+                console.error('[Webee DevTools]', e);
+              }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript("Boolean(window.eruda && window.eruda._isInit)") { result ->
+            if (result == "true") {
+                webView.evaluateJavascript(initSnippet, null)
+            } else {
+                val bundle = erudaScript
+                if (bundle.isBlank()) {
+                    showNotice("DevTools bundle missing", isError = true)
+                    return@evaluateJavascript
+                }
+                webView.evaluateJavascript("$bundle;\n$initSnippet", null)
+            }
+        }
+    }
+
+    private fun destroyDevTools(webView: WebView) {
+        val js = """
+            (function() {
+              try {
+                if (window.eruda) {
+                  try { window.eruda.hide(); } catch (e) {}
+                  try { window.eruda.destroy(); } catch (e) {}
+                  try { delete window.eruda; } catch (e) { window.eruda = undefined; }
+                }
+                var el = document.getElementById('eruda');
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     // ---- Navigation ----

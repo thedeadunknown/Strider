@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -684,13 +685,25 @@ private fun StriderRoot(
     var popupRestingBounds by remember { mutableStateOf(Rect.Zero) }
     val navBarBottomPad = (navBarInset + 2.dp).coerceAtLeast(14.dp)
     val bottomChromePad = navBarBottomPad + if (isWebTabActive && s.toolbarPosition == ToolbarPosition.BOTTOM) 136.dp else 80.dp
-    val barsVisible = !s.autoHideBars || !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage
+    val imeBottomPad = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val devToolsBottomPad = if (isWebTabActive && state.activeTab.devToolsEnabled) {
+        val barClearance = if (s.toolbarPosition == ToolbarPosition.BOTTOM) {
+            bottomChromePad - 4.dp
+        } else {
+            navBarBottomPad + 64.dp
+        }
+        maxOf(barClearance, imeBottomPad)
+    } else {
+        0.dp
+    }
+    val barsVisible = !s.autoHideBars || !state.barsHiddenByScroll || tabsOpen || state.activeTab.isStartPage || state.activeTab.devToolsEnabled
     val canCollapseBottomBars = !s.autoHideBars &&
         showAddressPillOnBrowse &&
         s.toolbarPosition == ToolbarPosition.BOTTOM &&
         !tabsOpen &&
         !state.addressEditorOpen &&
-        !state.menuSheetOpen
+        !state.menuSheetOpen &&
+        !state.activeTab.devToolsEnabled
     val barsCollapsed = canCollapseBottomBars && state.barsHiddenByScroll
     val statusInsetPx = with(density) { statusInset.toPx() }.coerceAtLeast(1f)
     val statusInsetDpInt = statusInset.value.toInt().coerceAtLeast(0)
@@ -1010,7 +1023,10 @@ private fun StriderRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = if (statusBlurActive) 0.dp else statusInset)
+                                    .padding(
+                                        top = if (statusBlurActive) 0.dp else statusInset,
+                                        bottom = devToolsBottomPad,
+                                    )
                                     .graphicsLayer {
                                         // Keep WebView stationary (translationY = 0f) so Chromium's compositor
                                         // scroll and touch coordinates NEVER fight each other on slow scrolls.
@@ -1022,6 +1038,7 @@ private fun StriderRoot(
                                     BrowserWebView(
                                         tab = activeTab,
                                         viewModel = viewModel,
+                                        isDark = isDark,
                                         statusInsetDp = if (statusBlurActive) statusInsetDpInt else 0,
                                         onRequestFileChooser = onRequestFileChooser,
                                         onShowCustomView = { view, cb ->
@@ -2807,6 +2824,7 @@ private fun DownloadStartedPopup(
 private fun BrowserWebView(
     tab: TabState,
     viewModel: StriderViewModel,
+    isDark: Boolean,
     statusInsetDp: Int,
     onRequestFileChooser: (ValueCallback<Array<Uri>>, Intent) -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
@@ -2817,6 +2835,7 @@ private fun BrowserWebView(
     val context = LocalContext.current
     val latestStatusInsetDp by rememberUpdatedState(statusInsetDp)
     val latestDesktopMode by rememberUpdatedState(tab.desktopMode)
+    val latestIsDark by rememberUpdatedState(isDark)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -2983,6 +3002,7 @@ private fun BrowserWebView(
                             view?.let {
                                 viewModel.injectScriptsAndStyles(it, u)
                                 injectStatusBarTopPadding(it, latestStatusInsetDp, latestDesktopMode)
+                                viewModel.injectDevToolsIfEnabled(it, tab.id, latestIsDark)
                             }
                             view?.postDelayed({
                                 viewModel.captureTabPreview(tab.id)

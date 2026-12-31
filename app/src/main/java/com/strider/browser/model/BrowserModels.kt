@@ -126,6 +126,7 @@ data class TabState(
     val canGoForward: Boolean = false,
     val blockedCount: Int = 0,
     val desktopMode: Boolean = false,
+    val devToolsEnabled: Boolean = false,
 ) {
     val isStartPage: Boolean get() = url.isBlank()
     val host: String

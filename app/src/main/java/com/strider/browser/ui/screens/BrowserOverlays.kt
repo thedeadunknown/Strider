@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileDownload
@@ -627,10 +628,20 @@ fun BoxScope.BrowserMenuSheet(
             icon = Icons.Rounded.DesktopWindows,
             label = "Desktop site",
             active = tab.desktopMode,
-            dividerAfter = true,
             onClick = {
                 haptics.tick()
                 viewModel.toggleDesktopMode()
+                onDismiss()
+            },
+        ),
+        MenuRowItem(
+            icon = Icons.Rounded.Code,
+            label = "DevTools",
+            active = tab.devToolsEnabled,
+            dividerAfter = true,
+            onClick = {
+                haptics.tick()
+                viewModel.toggleDevTools(isDark)
                 onDismiss()
             },
         ),
