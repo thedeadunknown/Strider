@@ -49,7 +49,7 @@ Pushes to `main` run [`.github/workflows/build.yml`](.github/workflows/build.yml
 
 ## Credits
 
-- [`Miuix`](https://github.com/compose-miuix-ui/miuix)
-- [`AndroidLiquidGlass`](https://github.com/Kyant0/AndroidLiquidGlass)
-- [`adblock-rust`](https://github.com/brave/adblock-rust)
-- [`TrueColorOS`](https://github.com/thedeadunknown/TrueColorOS)
+- [`Miuix`](https://github.com/compose-miuix-ui/miuix) — UI components, glass top bars, preferences, blur effects, and popups
+- [`AndroidLiquidGlass`](https://github.com/Kyant0/AndroidLiquidGlass) — Liquid Glass refraction, backdrop blur, and capsule/pill shapes for the floating navigation and address bars
+- [`adblock-rust`](https://github.com/brave/adblock-rust) — Brave's ad & tracker blocking engine (network filtering, cosmetic rules, and scriptlets)
+- [`TrueColorOS`](https://github.com/thedeadunknown/TrueColorOS) — Theme palette, hero card layout, and visual styling reference
