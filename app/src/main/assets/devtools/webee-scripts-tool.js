@@ -457,6 +457,7 @@
         '    <div class="ws-bar">',
         '      <button class="ws-btn ws-back">&larr;</button>',
         '      <div class="ws-vtitle"></div>',
+        '      <button class="ws-btn ws-map-btn" style="display:none" title="Load source map (.map)">.map</button>',
         '      <button class="ws-btn ws-pretty" title="Pretty print minified JS">{ }</button>',
         '      <button class="ws-btn ws-wrap-btn" title="Toggle line wrap">Wrap</button>',
         '      <button class="ws-btn ws-copy">Copy</button>',
@@ -486,6 +487,7 @@
       this._viewerEl = root.querySelector('.ws-viewer');
       this._vTitleEl = root.querySelector('.ws-vtitle');
       this._vUrlEl = root.querySelector('.ws-vurl');
+      this._mapBtn = root.querySelector('.ws-map-btn');
       this._prettyBtn = root.querySelector('.ws-pretty');
       this._wrapBtn = root.querySelector('.ws-wrap-btn');
       this._copyBtn = root.querySelector('.ws-copy');
@@ -504,6 +506,7 @@
         self._prettyBtn.classList.toggle('ws-btn-active', self._pretty);
         self._renderCode();
       });
+      this._mapBtn.addEventListener('click', function () { self._loadSourceMap(); });
       this._wrapBtn.addEventListener('click', function () {
         self._wrap = !self._wrap;
         self._wrapBtn.classList.toggle('ws-btn-active', self._wrap);
@@ -750,6 +753,8 @@
       this._findEl.value = (this._filterEl.value || '').trim();
       this._vTitleEl.textContent = item.label;
       this._vUrlEl.textContent = item.url || item.label;
+      this._mapBtn.style.display = 'none';
+      this._sourceMapEntries = null;
       this._noticeEl.style.display = 'none';
       this._matchCntEl.textContent = '';
       this._viewerEl.classList.add('open');
@@ -778,6 +783,15 @@
       var item = this._active;
       if (!item || item.code == null) return;
       var raw = item.code;
+      // Detect //# sourceMappingURL=... directive for original source inspection
+      var smMatch = /\/\/[#@]\s*sourceMappingURL=([^\s'"]+)/.exec(raw.slice(Math.max(0, raw.length - 1024)));
+      if (smMatch && smMatch[1]) {
+        this._mapBtn.style.display = 'inline-flex';
+        this._mapRef = smMatch[1];
+      } else {
+        this._mapBtn.style.display = 'none';
+        this._mapRef = null;
+      }
       var notices = [];
       if (item.truncated) notices.push('Truncated at 2 MB');
 
@@ -850,6 +864,67 @@
       buf.push('</div>');
       this._codeWrapEl.innerHTML = buf.join('');
       if (curLine >= 0) this._scrollToLine(curLine);
+    },
+    _loadSourceMap: function () {
+      var self = this;
+      var item = this._active;
+      var ref = this._mapRef;
+      if (!item || !ref) return;
+      var handleMap = function (rawJson) {
+        try {
+          var map = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+          var sources = map.sources || [];
+          var contents = map.sourcesContent || [];
+          if (!sources.length) { self._toast('Source map has no sources'); return; }
+          var added = 0;
+          for (var i = 0; i < sources.length; i++) {
+            if (typeof contents[i] !== 'string') continue;
+            var srcUrl = 'sourcemap://' + sources[i];
+            if (self._scripts.some(function (s) { return s.url === srcUrl; })) continue;
+            self._scripts.unshift({
+              id: 'sm_' + Date.now() + '_' + i,
+              kind: 'inl',
+              label: shortNameFromUrl(sources[i]),
+              sub: 'source map · ' + sources[i],
+              url: srcUrl,
+              type: 'sourcemap',
+              code: contents[i],
+              truncated: false,
+              error: null,
+              size: contents[i].length
+            });
+            added++;
+          }
+          if (added) {
+            self._renderList();
+            self._closeViewer();
+            self._toast('Extracted ' + added + ' source-map files');
+          } else {
+            self._toast('Map has no embedded sourcesContent');
+          }
+        } catch (e) {
+          self._toast('Invalid source map JSON');
+        }
+      };
+      if (ref.indexOf('data:') === 0) {
+        try {
+          var comma = ref.indexOf(',');
+          var meta = ref.slice(5, comma);
+          var data = ref.slice(comma + 1);
+          var txt = meta.indexOf(';base64') !== -1 ? atob(data) : decodeURIComponent(data);
+          handleMap(txt);
+        } catch (e) {
+          self._toast('Failed to decode inline map');
+        }
+        return;
+      }
+      var absUrl = ref;
+      try { absUrl = new URL(ref, item.url).href; } catch (e) {}
+      self._toast('Loading source map…');
+      nativeFetch(absUrl, function (res) {
+        if (res && res.ok && res.code) handleMap(res.code);
+        else self._toast('Source map unavailable');
+      });
     },
     _stepMatch: function (delta) {
       if (!this._findMatches.length) return;

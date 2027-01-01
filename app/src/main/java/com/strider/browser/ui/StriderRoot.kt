@@ -164,6 +164,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.RoundedRectangle
 import com.strider.browser.data.AdBlocker
+import com.strider.browser.data.DevToolsEngine
 import com.strider.browser.data.StriderDownloader
 import com.strider.browser.model.DownloadItem
 import com.strider.browser.model.DownloadStatus
@@ -2888,6 +2889,40 @@ private fun BrowserWebView(
                                     viewModel.fetchScriptForDevTools(tab.id, url, requestId)
                                 }
                             }
+
+                            @JavascriptInterface
+                            fun probeResource(url: String?, includeBody: Boolean, requestId: String?) {
+                                if (url.isNullOrBlank() || requestId.isNullOrBlank()) return
+                                post {
+                                    viewModel.probeResourceForDevTools(tab.id, url, includeBody, requestId)
+                                }
+                            }
+
+                            @JavascriptInterface
+                            fun getNetworkState(): String = DevToolsEngine.getNetworkStateJson(tab.id)
+
+                            @JavascriptInterface
+                            fun clearNetworkLog() {
+                                DevToolsEngine.clearRequests(tab.id)
+                            }
+
+                            @JavascriptInterface
+                            fun setThrottle(mode: String?) {
+                                if (!mode.isNullOrBlank()) DevToolsEngine.setThrottle(tab.id, mode)
+                            }
+
+                            @JavascriptInterface
+                            fun addBlockPattern(pattern: String?) {
+                                if (!pattern.isNullOrBlank()) DevToolsEngine.addBlockPattern(tab.id, pattern)
+                            }
+
+                            @JavascriptInterface
+                            fun removeBlockPattern(pattern: String?) {
+                                if (!pattern.isNullOrBlank()) DevToolsEngine.removeBlockPattern(tab.id, pattern)
+                            }
+
+                            @JavascriptInterface
+                            fun getCertificate(): String = viewModel.getTabCertificateJson(tab.id)
                         },
                         "__webeeDevTools",
                     )
@@ -2934,9 +2969,15 @@ private fun BrowserWebView(
                                 customBlockHosts = s.customBlockHosts,
                             )
                             return if (result.blocked) {
+                                if (DevToolsEngine.isEnabled(tab.id)) {
+                                    DevToolsEngine.recordShieldBlocked(tab.id, req)
+                                }
                                 view?.post { viewModel.onAdBlocked(tab.id) }
                                 result.response ?: AdBlocker.blockedResponse()
                             } else {
+                                if (DevToolsEngine.isEnabled(tab.id)) {
+                                    DevToolsEngine.interceptIfDevTools(tab.id, req)?.let { return it }
+                                }
                                 super.shouldInterceptRequest(view, req)
                             }
                         }
@@ -3012,6 +3053,7 @@ private fun BrowserWebView(
                             viewModel.recordHistory(tab.id, title, u)
                             onPageVisualReady(view, u)
                             view?.let {
+                                viewModel.updateTabCertificateJson(tab.id, DevToolsEngine.getCertificateJson(it))
                                 viewModel.injectScriptsAndStyles(it, u)
                                 injectStatusBarTopPadding(it, latestStatusInsetDp, latestDesktopMode)
                                 viewModel.injectDevToolsIfEnabled(it, tab.id, latestIsDark)

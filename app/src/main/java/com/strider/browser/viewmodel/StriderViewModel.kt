@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import com.strider.browser.data.AdBlocker
+import com.strider.browser.data.DevToolsEngine
 import com.strider.browser.data.DownloadNotifications
 import com.strider.browser.data.StriderDownloader
 import com.strider.browser.data.StriderStore
@@ -64,6 +65,19 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             app.assets.open("devtools/webee-scripts-tool.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
     }
+    private val suiteToolScript: String by lazy {
+        runCatching {
+            app.assets.open("devtools/webee-devtools-suite.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+    }
+    private val tabCertJson = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun updateTabCertificateJson(tabId: String, json: String) {
+        tabCertJson[tabId] = json
+    }
+
+    fun getTabCertificateJson(tabId: String): String =
+        tabCertJson[tabId] ?: "{\"https\":false,\"hasCert\":false}"
     private val webViews = mutableMapOf<String, WebView>()
     private val downloadJobs = mutableMapOf<String, Job>()
     private val previewDir = File(app.cacheDir, "tab_thumbs").apply { mkdirs() }
@@ -615,6 +629,8 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
         historySnapshots.remove(tabId)
         lastCommittedUrl.remove(tabId)
         lastBackNavAtMs.remove(tabId)
+        DevToolsEngine.clearTab(tabId)
+        tabCertJson.remove(tabId)
         deletePreviewFile(tabId)
         previewVersion++
         webViews.remove(tabId)?.let { wv ->
@@ -676,6 +692,8 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeAllTabs(): String {
         clearAllPreviewFiles()
+        webViews.keys.forEach { DevToolsEngine.clearTab(it) }
+        tabCertJson.clear()
         webViews.values.forEach { it.destroy() }
         webViews.clear()
         val fresh = TabState(url = uiState.settings.customHomepage)
@@ -717,10 +735,12 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val nextEnabled = !tab.devToolsEnabled
+        DevToolsEngine.setEnabled(tab.id, nextEnabled)
         updateTab(tab.id) { it.copy(devToolsEnabled = nextEnabled) }
         if (nextEnabled) {
             uiState = uiState.copy(barsHiddenByScroll = false)
             webViews[tab.id]?.let { wv ->
+                updateTabCertificateJson(tab.id, DevToolsEngine.getCertificateJson(wv))
                 injectDevTools(wv, isDark = isDark, openPanel = true)
             }
             showNotice("DevTools enabled")
@@ -772,42 +792,92 @@ class StriderViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (window.__webeeScriptsTool && !window.eruda.get('scripts')) {
                   window.eruda.add(window.__webeeScriptsTool);
-                  try {
-                    var sr = window.eruda._shadowRoot;
-                    if (sr) {
-                      var tabBar = sr.querySelector('.luna-tab-tabs');
-                      if (tabBar) {
-                        var items = tabBar.querySelectorAll('.luna-tab-item');
-                        for (var i = 0; i < items.length; i++) {
-                          if ((items[i].textContent || '').trim().toLowerCase() === 'scripts') {
-                            var target = items.length > 1 ? items[1] : null;
-                            if (target && target !== items[i]) tabBar.insertBefore(items[i], target);
-                            break;
-                          }
-                        }
-                      }
-                    }
-                  } catch (e) {}
                 }
+                if (window.__webeeDevToolsSuite && Array.isArray(window.__webeeDevToolsSuite)) {
+                  window.__webeeDevToolsSuite.forEach(function (tool) {
+                    if (tool && tool.name && !window.eruda.get(tool.name)) {
+                      window.eruda.add(tool);
+                    }
+                  });
+                }
+                try {
+                  var sr = window.eruda._shadowRoot;
+                  if (sr) {
+                    var tabBar = sr.querySelector('.luna-tab-tabs');
+                    if (tabBar) {
+                      var wantedOrder = ['console', 'scripts', 'net+', 'styles', 'app', 'perf', 'extras', 'elements', 'network', 'resources', 'info', 'snippets', 'settings'];
+                      var itemsMap = {};
+                      var allItems = tabBar.querySelectorAll('.luna-tab-item');
+                      for (var i = 0; i < allItems.length; i++) {
+                        var key = (allItems[i].textContent || '').trim().toLowerCase();
+                        itemsMap[key] = allItems[i];
+                      }
+                      wantedOrder.forEach(function (name) {
+                        var node = itemsMap[name];
+                        if (node) tabBar.appendChild(node);
+                      });
+                    }
+                  }
+                } catch (e) {}
                 $showClause
               } catch (e) {
                 console.error('[Webee DevTools]', e);
               }
             })();
         """.trimIndent()
-        webView.evaluateJavascript("Boolean(window.eruda && window.eruda._isInit && window.eruda.get('scripts'))") { result ->
+        webView.evaluateJavascript("Boolean(window.eruda && window.eruda._isInit && window.eruda.get('scripts') && window.eruda.get('net+'))") { result ->
             if (result == "true") {
                 webView.evaluateJavascript(initSnippet, null)
             } else {
                 val bundle = erudaScript
                 val scriptsPlugin = scriptsToolScript
+                val suitePlugin = suiteToolScript
                 if (bundle.isBlank()) {
                     showNotice("DevTools bundle missing", isError = true)
                     return@evaluateJavascript
                 }
-                webView.evaluateJavascript("$bundle;\n$scriptsPlugin;\n$initSnippet", null)
+                webView.evaluateJavascript("$bundle;\n$scriptsPlugin;\n$suitePlugin;\n$initSnippet", null)
             }
         }
+    }
+
+    fun probeResourceForDevTools(tabId: String, rawUrl: String, includeBody: Boolean, requestId: String) {
+        val tab = uiState.tabs.firstOrNull { it.id == tabId } ?: return
+        if (!tab.devToolsEnabled) return
+        val wv = webViews[tabId] ?: return
+        val scheme = runCatching { Uri.parse(rawUrl).scheme?.lowercase() }.getOrNull()
+        if (scheme != "http" && scheme != "https") {
+            deliverDevToolsProbeResult(
+                wv,
+                requestId,
+                JSONObject().put("ok", false).put("error", "Unsupported URL scheme").toString(),
+            )
+            return
+        }
+        val referer = tab.url
+        val userAgent = wv.settings.userAgentString.orEmpty()
+        viewModelScope.launch(Dispatchers.IO) {
+            val payload = DevToolsEngine.probeResourceJson(
+                rawUrl = rawUrl,
+                userAgent = userAgent,
+                referer = referer,
+                includeBody = includeBody,
+            )
+            launch(Dispatchers.Main) {
+                if (webViews[tabId] === wv) {
+                    deliverDevToolsProbeResult(wv, requestId, payload)
+                }
+            }
+        }
+    }
+
+    private fun deliverDevToolsProbeResult(webView: WebView, requestId: String, payloadJson: String) {
+        val reqQuoted = JSONObject.quote(requestId)
+        val payloadQuoted = JSONObject.quote(payloadJson)
+        webView.evaluateJavascript(
+            "if(window.__webeeOnProbeResult){window.__webeeOnProbeResult($reqQuoted,$payloadQuoted);}",
+            null,
+        )
     }
 
     fun fetchScriptForDevTools(tabId: String, rawUrl: String, requestId: String) {
